@@ -44,9 +44,13 @@
   }
 
   /* ---------- konfirmasi identitas (waktu belum berjalan) ---------- */
+  const TEKNIS = /column|relation|function|syntax|ambiguous|does not exist|violates|permission denied|JWT|PGRST|unexpected/i;
+  const ramah = e => { const m = A().errMsg(e);
+    if (!navigator.onLine || /fetch|network|load failed/i.test(m)) return 'Tidak ada sinyal internet. Pastikan HP tersambung internet, lalu scan QR lagi.';
+    return TEKNIS.test(m) ? 'Terjadi gangguan sistem saat memeriksa ujian — ini bukan kesalahan Anda. Laporkan ke petugas SHE dan coba scan lagi beberapa saat lagi.<br><small class="muted">Kode: ' + esc(m.slice(0, 80)) + '</small>' : esc(m); };
   async function infoPeserta(token) {
     kerangka('<div class="loading">Memeriksa QR…</div>');
-    let i; try { i = await A().q(A().sb.rpc('ujian_info', { p_token: token })); } catch (e) { return pesan(esc(A().errMsg(e))); }
+    let i; try { i = await A().q(A().sb.rpc('ujian_info', { p_token: token })); } catch (e) { return pesan(ramah(e)); }
     const p = i.peserta || {};
     if (i.status !== 'uji') return pesan('Ujian untuk permohonan <b>' + esc(i.nomor) + '</b> sudah ditutup.', 'warn');
     if (!i.siap) return pesan('Ujian belum dibuka: kunci jawaban belum dikonfirmasi tim SHE. Hubungi petugas SHE.', 'warn');
@@ -68,7 +72,7 @@
   async function mulai(token) {
     const btn = $('#mulai'); A().busy(btn, true, 'Membuka soal…');
     let r; try { r = await A().q(A().sb.rpc('ujian_mulai', { p_token: token, p_perangkat: await window.Hazard.idPerangkat(), p_info: await window.Hazard.infoPerangkat() })); }
-    catch (e) { return pesan(esc(A().errMsg(e))); }
+    catch (e) { return pesan(ramah(e)); }
     const kunciLokal = 'ujian_' + r.sesi, jawab = { ...(r.jawaban || {}), ...ls.get(kunciLokal, {}) };
     const geser = new Date(r.sekarang).getTime() - Date.now(), batas = new Date(r.batas_at).getTime();
     // urutan soal & pilihan diacak per peserta (tetap sama bila halaman dimuat ulang: benih = ID sesi)
