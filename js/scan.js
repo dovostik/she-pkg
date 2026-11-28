@@ -34,9 +34,9 @@
       try {
         const rows = [];
         for (let i = 0; ; i += 1000) {
-          const r = await A().q(A().sb.from('v_mine_permit').select('id,nomor,nama,perusahaan,jabatan,karyawan_id,status,berlaku_sampai,akses_kartu,token_qr,unit,jml_pelanggaran,nomor_lama')
+          const r = await A().q(A().sb.from('v_mine_permit').select('id,nomor,nama,perusahaan,jabatan,karyawan_id,status,berlaku_sampai,akses_kartu,token_qr,unit,jml_pelanggaran,nomor_lama,kategori')
             .in('status', ['aktif', 'ditangguhkan', 'dicabut', 'kadaluarsa', 'nonaktif']).order('id').range(i, i + 999));
-          rows.push(...r.map(x => [x.token_qr.slice(0, 12), x.id, x.nomor, x.nama, x.perusahaan, x.jabatan, x.karyawan_id, x.status, x.berlaku_sampai, x.akses_kartu,
+          rows.push(...r.map(x => [x.token_qr.slice(0, 12), x.id, x.nomor, x.nama, x.perusahaan, x.jabatan, x.karyawan_id, x.status, x.berlaku_sampai, x.kategori === 'non_kimper' ? 'NON-KIMPER' : x.akses_kartu,
             (x.unit || []).map(u => u.nama + ' (' + u.akses + ')'), x.jml_pelanggaran, x.nomor_lama || '']));
           if (r.length < 1000) break;
         }
@@ -153,7 +153,7 @@
     const foto = r?.foto_path ? await A().fotoUrl(r.foto_path).catch(() => null) : null;
     H.innerHTML = '<div class="scan-res ' + (r ? (boleh ? 'ok' : 'no') : 'off') + '">' +
       '<div class="sr-head"><span class="thumb lg">' + (foto ? '<img src="' + esc(foto) + '" alt="">' : '') + '</span><div><b class="big">' + esc(r?.nama || p.nama || '—') + '</b><div>' + esc(r?.nomor || p.nomor || '') + '</div><div class="muted">' + esc(r?.perusahaan || '') + (r?.jabatan ? ' · ' + esc(r.jabatan) : '') + '</div>' +
-        (r ? '<div class="verdict">' + (boleh ? 'BOLEH mengoperasikan unit' : 'TIDAK BOLEH — Mine Permit ' + esc(r.status)) + '</div><div class="small">Berlaku s/d ' + A().tgl(r.berlaku_sampai) + ' · ' + (r.akses_kartu === 'RESTRICTED' ? 'RESTRICTED' : 'FULL ACCESS') + '</div>' +
+        (r ? '<div class="verdict">' + (boleh ? (r.akses_kartu === 'NON-KIMPER' ? 'BOLEH masuk area — TIDAK boleh mengoperasikan unit' : 'BOLEH mengoperasikan unit') : 'TIDAK BOLEH — Mine Permit ' + esc(r.status)) + '</div><div class="small">Berlaku s/d ' + A().tgl(r.berlaku_sampai) + ' · ' + (r.akses_kartu === 'NON-KIMPER' ? 'Mine Permit NON-KIMPER' : r.akses_kartu === 'RESTRICTED' ? 'RESTRICTED' : 'FULL ACCESS') + '</div>' +
               (r.offline ? '<div class="small"><b>Tanpa sinyal</b> — dicek dari data offline di HP (' + new Date(ls.get(KEY_OFF, {}).at || 0).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' }) + ')</div>' : '')
            : '<div class="verdict">Tanpa sinyal — data dari QR (berlaku s/d ' + esc(p.berlaku || '-') + ')</div>') + '</div></div>' +
       (r ? '<div class="small"><b>Unit:</b> ' + esc((r.unit || []).join(', ') || '-') + '</div>' +

@@ -267,18 +267,19 @@
 
   /* ---------- daftar Mine Permit ---------- */
   async function viewMP(v, params) {
-    const f = { q: params.get('q') || '', per: params.get('per') || '', st: params.get('st') || 'aktif', hal: +(params.get('hal') || 0) };
+    const f = { q: params.get('q') || '', per: params.get('per') || '', kat: params.get('kat') || '', st: params.get('st') || 'aktif', hal: +(params.get('hal') || 0) };
     const N = 40;
     v.innerHTML =
       '<div class="page-head"><h1>Mine Permit' + (isPic() && picPer() ? ' — ' + esc(picPer().nama) : '') + '</h1>' + (canAjukan() ? '<a class="btn primary" href="#/pengajuan/baru">+ Pengajuan baru</a>' : '') + '</div>' +
       '<form class="filters" id="fmp"><input type="search" name="q" placeholder="Cari nama, nomor, atau NIK…" value="' + esc(f.q) + '">' +
       '<select name="per"><option value="">Semua perusahaan</option>' + state.perusahaan.map(p => '<option value="' + p.id + '"' + (String(p.id) === f.per ? ' selected' : '') + '>' + esc(p.nama) + '</option>').join('') + '</select>' +
+      '<select name="kat"><option value="">Semua kategori</option><option value="kimper"' + (f.kat === 'kimper' ? ' selected' : '') + '>KIMPER</option><option value="non_kimper"' + (f.kat === 'non_kimper' ? ' selected' : '') + '>Non-KIMPER</option></select>' +
       '<select name="st">' + [['aktif', 'Aktif'], ['habis30', 'Habis ≤ 30 hari'], ['belumcetak', 'Aktif, belum dicetak'], ['kadaluarsa', 'Kadaluarsa'], ['semua', 'Semua status'], ['tidakaktif', 'Tidak aktif (dinonaktifkan)']].map(([k, t]) => '<option value="' + k + '"' + (k === f.st ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>' +
       '<button class="btn">Cari</button></form>' +
       '<div class="printbar no-print" id="pbar"></div><div id="mplist" class="loading">Memuat…</div>';
-    $('#fmp').onsubmit = e => { e.preventDefault(); const d = new FormData(e.target); location.hash = '#/mp?' + new URLSearchParams({ q: d.get('q'), per: d.get('per'), st: d.get('st') }); };
+    $('#fmp').onsubmit = e => { e.preventDefault(); const d = new FormData(e.target); location.hash = '#/mp?' + new URLSearchParams({ q: d.get('q'), per: d.get('per'), kat: d.get('kat'), st: d.get('st') }); };
     renderPilih();
-    let qy = filterMP(sb.from('v_mine_permit').select('id,nomor,status,berlaku_sampai,akses_kartu,nama,nik,jabatan,perusahaan,foto_path,unit,dicetak_at,jml_pelanggaran,nonaktif_alasan', { count: 'exact' }), f)
+    let qy = filterMP(sb.from('v_mine_permit').select('id,nomor,status,berlaku_sampai,akses_kartu,kategori,nama,nik,jabatan,perusahaan,foto_path,unit,dicetak_at,jml_pelanggaran,nonaktif_alasan', { count: 'exact' }), f)
       .range(f.hal * N, f.hal * N + N - 1);
     const { data, count, error } = await qy; if (error) throw error;
     const urls = await fotoUrls(data.map(r => r.foto_path));
@@ -292,7 +293,7 @@
       '<a href="#/mp/' + r.id + '" class="mp-link"><span class="thumb">' + (urls[r.foto_path] ? '<img loading="lazy" src="' + esc(urls[r.foto_path]) + '" alt="">' : '') + '</span>' +
       '<span class="mp-main"><b>' + esc(r.nama) + '</b><small>' + esc(r.nomor) + ' · ' + esc(r.perusahaan) + '</small>' +
       '<small class="units">' + esc((r.unit || []).map(u => u.kode + ' (' + u.akses + ')').join(', ')) + '</small></span>' +
-      '<span class="mp-side">' + statusBadge(r.status) + (r.akses_kartu === 'RESTRICTED' ? '<span class="badge restr">RESTRICTED</span>' : '') +
+      '<span class="mp-side">' + statusBadge(r.status) + (r.kategori === 'non_kimper' ? '<span class="badge nk">NON-KIMPER</span>' : r.akses_kartu === 'RESTRICTED' ? '<span class="badge restr">RESTRICTED</span>' : '') +
       '<small>s/d ' + tgl(r.berlaku_sampai) + '</small>' + (r.jml_pelanggaran ? '<small class="warn">' + r.jml_pelanggaran + ' pelanggaran</small>' : '') +
       (r.status === 'aktif' && !r.dicetak_at ? '<small class="muted">belum dicetak</small>' : '') + (r.status === 'nonaktif' ? '<small class="muted">' + esc(r.nonaktif_alasan || '') + '</small>' : '') + '</span></a></div>').join('') + '</div>' +
       pager(f, count, N, 'mp');
@@ -310,6 +311,7 @@
   function filterMP(qy, f) {
     if (f.q) { const s = f.q.replace(/[%,()]/g, ' ').trim(); qy = qy.or('nama.ilike.%' + s + '%,nomor.ilike.%' + s + '%,nik.ilike.%' + s + '%,nomor_lama.ilike.%' + s + '%'); }
     if (f.per) qy = qy.eq('perusahaan_id', f.per);
+    if (f.kat) qy = qy.eq('kategori', f.kat);
     if (f.st === 'aktif') qy = qy.eq('status', 'aktif');
     if (f.st === 'kadaluarsa') qy = qy.eq('status', 'kadaluarsa');
     if (f.st === 'semua') qy = qy.neq('status', 'nonaktif');
@@ -363,8 +365,8 @@
     const FS = { otomatis: '', manual: '', resolusi_rendah: 'Foto kurang tajam', wajah_tidak_terdeteksi: 'Foto perlu dicek', kepala_terpotong: 'Kepala terpotong', perlu_diganti: 'Foto wajib diganti' };
     v.innerHTML =
       '<div class="page-head"><div><a href="#/mp" class="back">‹ Mine Permit</a><h1>' + esc(c.nama) + '</h1><div class="muted">' + esc(c.nomor) + ' · ' + esc(c.perusahaan) + (c.subkon ? ' (' + esc(c.subkon) + ')' : '') + ' · NIK ' + esc(c.nik) + '</div></div>' +
-      '<div class="head-badges">' + statusBadge(c.status) + (c.akses_kartu === 'RESTRICTED' ? '<span class="badge restr">RESTRICTED</span>' : '<span class="badge full">FULL ACCESS</span>') + '</div></div>' +
-      '<div class="detail-grid"><section class="card-preview"><div class="scaler">' + MPCard.renderCard(c, { foto: url, ktt: state.setting.ktt_nama, persetujuan: state.setting.mp_judul_persetujuan, accident: acc }) + '</div>' +
+      '<div class="head-badges">' + statusBadge(c.status) + (c.kategori === 'non_kimper' ? '<span class="badge nk">NON-KIMPER</span>' : c.akses_kartu === 'RESTRICTED' ? '<span class="badge restr">RESTRICTED</span>' : '<span class="badge full">FULL ACCESS</span>') + '</div></div>' +
+      '<div class="detail-grid"><section class="card-preview"><div class="scaler">' + MPCard.renderCard(c, { foto: url, ktt: state.setting.ktt_nama, persetujuan: state.setting.mp_judul_persetujuan, darurat: state.setting.mp_nomor_darurat, accident: acc }) + '</div>' +
       (FS[kr.foto_status] ? '<div class="note warn">' + FS[kr.foto_status] + '</div>' : '') +
       (c.status === 'nonaktif' ? '<div class="note err"><b>Mine Permit dinonaktifkan</b> ' + tgl(c.nonaktif_at) + ': ' + esc(c.nonaktif_alasan || '-') + '<br><small>Tidak muncul di daftar biasa, dan saat discan dinyatakan TIDAK BOLEH.</small></div>' : '') +
       (() => { const st = c.status_asli || c.status; if (!['aktif', 'kadaluarsa'].includes(st)) return '';
@@ -374,19 +376,20 @@
         return '<div class="note ' + (sisa < 0 ? 'err' : 'warn') + '"><b>' + (sisa < 0 ? 'Masa berlaku sudah habis ' + (-sisa) + ' hari' : sisa === 0 ? 'Masa berlaku habis HARI INI' : 'Masa berlaku habis ' + sisa + ' hari lagi') + '.</b> ' +
           (lewatTg ? 'Lewat masa tenggang ' + tg + ' hari — perpanjangan wajib <b>syarat lengkap seperti baru</b> (ID kartu tetap, tercatat telat perpanjang).'
             : 'Perpanjangan cukup <b>ujian teori</b> (tanpa dokumen)' + (sisa < 0 ? ' — sisa tenggang ' + (tg + sisa) + ' hari.' : ' — ajukan sebelum masa berlaku habis.')) +
-          (!isShe() && canAjukan() ? ' <a class="btn sm primary" href="#/pengajuan/baru?karyawan=' + c.karyawan_id + '&jenis=perpanjangan&lama=' + c.id + '">Ajukan perpanjangan</a>' : '') + '</div>'; })() +
+          (!isShe() && canAjukan() ? ' <a class="btn sm primary" href="#/pengajuan/baru?karyawan=' + c.karyawan_id + '&jenis=perpanjangan&lama=' + c.id + '&kat=' + (c.kategori || 'kimper') + '">Ajukan perpanjangan</a>' : '') + '</div>'; })() +
       (isShe() ? '<div class="actions"><button class="btn primary" id="cetak1">Cetak</button><button class="btn" id="foto">Atur foto</button>' +
         (c.status === 'nonaktif' ? '<button class="btn" id="aktifkan1">Aktifkan kembali</button>' : '<button class="btn danger" id="nonaktif1">Nonaktifkan</button>') +
-        (['aktif', 'kadaluarsa'].includes(c.status_asli || c.status) ? '<a class="btn" href="#/pengajuan/baru?karyawan=' + c.karyawan_id + '&jenis=perpanjangan&lama=' + c.id + '">Perpanjang</a><a class="btn" href="#/pengajuan/baru?karyawan=' + c.karyawan_id + '&jenis=tambah_unit&lama=' + c.id + '">Tambah unit</a>' : '') +
+        (['aktif', 'kadaluarsa'].includes(c.status_asli || c.status) ? '<a class="btn" href="#/pengajuan/baru?karyawan=' + c.karyawan_id + '&jenis=perpanjangan&lama=' + c.id + '&kat=' + (c.kategori || 'kimper') + '">Perpanjang</a>' + (c.kategori === 'non_kimper' ? '' : '<a class="btn" href="#/pengajuan/baru?karyawan=' + c.karyawan_id + '&jenis=tambah_unit&lama=' + c.id + '">Tambah unit</a>') : '') +
         '</div>' : '') + '</section>' +
       '<section class="info">' +
         '<div class="box"><h3>Data</h3><dl>' +
           '<dt>Berlaku sampai</dt><dd>' + tgl(c.berlaku_sampai) + (c.perpanjangan_ke ? ' <span class="muted">(diperpanjang ' + c.perpanjangan_ke + '×)</span>' : '') + '</dd>' +
           (c.telat_perpanjang_ke ? '<dt>Catatan</dt><dd><span class="badge st-dicabut">Telat perpanjang ' + c.telat_perpanjang_ke + '×</span> <small class="muted">terakhir ' + tgl(c.telat_perpanjang_terakhir) + '</small></dd>' : '') +
-          '<dt>SIM</dt><dd>' + esc(c.sim_jenis || '-') + ' · ' + esc(c.sim_nomor || '-') + ' · s/d ' + tgl(c.sim_berlaku) + '</dd>' +
+          '<dt>Kategori</dt><dd>' + (c.kategori === 'non_kimper' ? 'Non-KIMPER (tidak boleh mengoperasikan unit)' : 'KIMPER') + '</dd>' +
+          (c.kategori === 'non_kimper' ? '' : '<dt>SIM</dt><dd>' + esc(c.sim_jenis || '-') + ' · ' + esc(c.sim_nomor || '-') + ' · s/d ' + tgl(c.sim_berlaku) + '</dd>') +
           '<dt>Gol. darah</dt><dd>' + (isShe() ? '<select id="gd"><option value="">—</option>' + ['A', 'B', 'AB', 'O', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map(g => '<option' + (g === c.golongan_darah ? ' selected' : '') + '>' + g + '</option>').join('') + '</select>' : esc(c.golongan_darah || '-')) + '</dd>' +
           '<dt>Dicetak</dt><dd>' + (c.dicetak_at ? tgl(c.dicetak_at) + ' (' + c.cetak_ke + '×)' : 'Belum') + '</dd>' +
-          '<dt>Unit</dt><dd>' + ((c.unit || []).map(u => esc(u.nama) + ' <b>(' + u.akses + ')</b>').join('<br>') || '-') + '</dd></dl>' +
+          (c.kategori === 'non_kimper' ? '</dl>' : '<dt>Unit</dt><dd>' + ((c.unit || []).map(u => esc(u.nama) + ' <b>(' + u.akses + ')</b>').join('<br>') || '-') + '</dd></dl>') +
           (isShe() ? '<div class="actions">' + (c.status === 'aktif' ? '<button class="btn sm" data-st="ditangguhkan">Tangguhkan</button><button class="btn sm danger" data-st="dicabut">Cabut</button>' : '') +
             (c.status === 'ditangguhkan' ? '<button class="btn sm" data-st="aktif">Aktifkan kembali</button><button class="btn sm danger" data-st="dicabut">Cabut</button>' : '') + '</div>' : '') +
         '</div>' +
@@ -442,7 +445,7 @@
       '<div class="actions"><button class="btn primary" id="print">Cetak / simpan PDF</button></div></div>' +
       '<div class="note no-print">Di jendela cetak pilih <b>kertas A4, orientasi tegak (portrait), skala 100% (jangan "Fit to page"), margin: None</b>, dan centang <b>Background graphics</b>. Tiap kartu dicetak 10 × 8 cm, lipat di garis putus-putus → kartu 5 × 8 cm (depan kiri, belakang kanan).</div>' +
       (noFoto.length ? '<div class="note warn no-print">' + noFoto.length + ' kartu belum punya foto: ' + esc(noFoto.map(r => r.nama).join(', ')) + '</div>' : '') +
-      '<div class="print-area">' + sheets.map((s, i) => '<div class="sheet-lbl no-print">Lembar ' + (i + 1) + ' dari ' + sheets.length + '</div><div class="mp-sheet">' + s.map(c => '<div class="cell">' + MPCard.renderCard(c, { foto: urls[c.foto_path], ktt: state.setting.ktt_nama, persetujuan: state.setting.mp_judul_persetujuan }) +
+      '<div class="print-area">' + sheets.map((s, i) => '<div class="sheet-lbl no-print">Lembar ' + (i + 1) + ' dari ' + sheets.length + '</div><div class="mp-sheet">' + s.map(c => '<div class="cell">' + MPCard.renderCard(c, { foto: urls[c.foto_path], ktt: state.setting.ktt_nama, persetujuan: state.setting.mp_judul_persetujuan, darurat: state.setting.mp_nomor_darurat }) +
         (params.get('ids') ? '' : '<button class="btn sm danger buang no-print" data-buang="' + c.id + '" title="Keluarkan dari cetakan">×</button>') + '</div>').join('') + '</div>').join('') + '</div>';
     $$('[data-buang]').forEach(b => b.onclick = () => { state.pilih.delete(b.dataset.buang); simpanPilih(); route(); });
     $('#print').onclick = async () => {
@@ -459,11 +462,11 @@
     const st = params.get('st') || 'proses';
     v.innerHTML = '<div class="page-head"><h1>Pengajuan Mine Permit</h1><div class="actions">' + (isShe() ? '<a class="btn" href="#/ujian">Bank soal ujian</a>' : '') + (canAjukan() ? '<a class="btn primary" href="#/pengajuan/baru">+ Pengajuan baru</a>' : '') + '</div></div>' +
       '<div class="tabs">' + [['proses', 'Dalam proses'], ['menunggu_approval', 'Menunggu persetujuan'], ['disetujui', 'Disetujui'], ['ditolak', 'Ditolak'], ['semua', 'Semua']].map(([k, t]) => '<a href="#/pengajuan?st=' + k + '"' + (k === st ? ' class="on"' : '') + '>' + t + '</a>').join('') + '</div><div id="plist" class="loading">Memuat…</div>';
-    let qy = sb.from('kimper_pengajuan').select('id,nomor,jenis,status,akses_kartu,created_at,updated_at,karyawan:karyawan_id(nama,nik,perusahaan:perusahaan_id(nama))').order('updated_at', { ascending: false }).limit(100);
+    let qy = sb.from('kimper_pengajuan').select('id,nomor,jenis,kategori,status,akses_kartu,created_at,updated_at,karyawan:karyawan_id(nama,nik,perusahaan:perusahaan_id(nama))').order('updated_at', { ascending: false }).limit(100);
     if (st === 'proses') qy = qy.in('status', ['draft', 'diajukan', 'verifikasi_dok', 'uji']);
     else if (st !== 'semua') qy = qy.eq('status', st);
     const data = await q(qy); const L = $('#plist'); if (!L) return; L.className = '';
-    L.innerHTML = data.length ? '<div class="mp-list">' + data.map(p => '<a class="mp-row mp-link" href="#/pengajuan/' + p.id + '"><span class="mp-main"><b>' + esc(p.karyawan?.nama) + '</b><small>' + esc(p.nomor) + ' · ' + JENIS_P[p.jenis] + ' · ' + esc(p.karyawan?.perusahaan?.nama) + '</small></span>' +
+    L.innerHTML = data.length ? '<div class="mp-list">' + data.map(p => '<a class="mp-row mp-link" href="#/pengajuan/' + p.id + '"><span class="mp-main"><b>' + esc(p.karyawan?.nama) + '</b><small>' + esc(p.nomor) + ' · ' + (p.kategori === 'non_kimper' ? 'Non-KIMPER · ' : '') + JENIS_P[p.jenis] + ' · ' + esc(p.karyawan?.perusahaan?.nama) + '</small></span>' +
       '<span class="mp-side"><span class="badge pst-' + p.status + '">' + PST[p.status] + '</span>' + (p.akses_kartu === 'RESTRICTED' ? '<span class="badge restr">RESTRICTED</span>' : '') + '<small>' + tgl(p.updated_at) + '</small></span></a>').join('') + '</div>'
       : '<div class="empty">Tidak ada pengajuan.</div>';
   }
@@ -472,13 +475,16 @@
   async function viewPengajuanBaru(v, params) {
     if (!canAjukan()) { v.innerHTML = '<div class="empty">Pengajuan dibuat oleh tim SHE atau PIC SHE kontraktor.</div>'; return; }
     if (isPic() && !picPer()) { v.innerHTML = '<div class="empty">Akun PIC Anda belum terhubung ke perusahaan. Hubungi SPV SHE.</div>'; return; }
-    const jenis = params.get('jenis') || 'baru';
+    const jenis = params.get('jenis') || 'baru', kat0 = params.get('kat') === 'non_kimper' ? 'non_kimper' : 'kimper';
     let kr = null, lama = null;
     if (params.get('karyawan')) kr = await q(sb.from('karyawan').select('id,nik,nama,jabatan,perusahaan_id,golongan_darah,perusahaan:perusahaan_id(nama)').eq('id', params.get('karyawan')).single());
     if (params.get('lama')) [lama] = await q(sb.from('v_mine_permit').select('*').eq('id', params.get('lama')));
     const unitAda = new Map((lama?.unit || []).map(u => [u.kode, u.akses]));
     v.innerHTML = '<div class="page-head"><div><a href="#/pengajuan" class="back">‹ Pengajuan</a><h1>Pengajuan Mine Permit</h1></div></div>' +
       '<form id="fbaru" class="form">' +
+      '<fieldset><legend>Kategori Mine Permit</legend><div class="seg">' +
+        '<label><input type="radio" name="kat" value="kimper"' + (kat0 === 'kimper' ? ' checked' : '') + '><span>KIMPER (mengoperasikan unit)</span></label>' +
+        '<label><input type="radio" name="kat" value="non_kimper"' + (kat0 === 'non_kimper' ? ' checked' : '') + '><span>Non-KIMPER (tidak mengoperasikan unit)</span></label></div></fieldset>' +
       '<fieldset><legend>Jenis pengajuan</legend><div class="seg">' + Object.entries(JENIS_P).map(([k, t]) => '<label><input type="radio" name="jenis" value="' + k + '"' + (k === jenis ? ' checked' : '') + '><span>' + t + '</span></label>').join('') + '</div>' +
       (lama ? '<p class="muted small">Mine Permit lama: <b>' + esc(lama.nomor) + '</b>' + (jenis === 'perpanjangan' ? ' — nomor & QR tetap sama setelah diperpanjang.' : '') + '</p>' : '') +
       '<div class="jenis-info"></div></fieldset>' +
@@ -491,14 +497,14 @@
         '<label class="lbl">Subkon / vendor (keterangan)<input name="subkon" placeholder="boleh kosong"></label>' +
         '<label class="lbl">Gol. darah<select name="gd"><option value="">—</option>' + ['A', 'B', 'AB', 'O', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map(g => '<option>' + g + '</option>').join('') + '</select></label>' +
         '</div></details>') + '</fieldset>' +
-      '<fieldset><legend>SIM</legend><div class="grid3">' +
+      '<fieldset class="kim-only"><legend>SIM</legend><div class="grid3">' +
         '<label class="lbl">Golongan<select name="sim_jenis"><option value="">— tidak ada —</option>' + ['A', 'B I', 'B I Umum', 'B II', 'B II Umum', 'C'].map(s => '<option' + (s === lama?.sim_jenis ? ' selected' : '') + '>' + s + '</option>').join('') + '</select></label>' +
         '<label class="lbl">Nomor SIM<input name="sim_nomor" inputmode="numeric" value="' + esc(lama?.sim_nomor || '') + '"></label>' +
         '<label class="lbl">Berlaku sampai<input type="date" name="sim_berlaku" value="' + esc(lama?.sim_berlaku || '') + '"></label></div></fieldset>' +
-      '<fieldset><legend>Akses Mine Permit</legend><div class="seg">' +
+      '<fieldset class="kim-only"><legend>Akses Mine Permit</legend><div class="seg">' +
         '<label><input type="radio" name="akses" value="FULL"' + (lama?.akses_kartu !== 'RESTRICTED' ? ' checked' : '') + '><span class="full-t">FULL ACCESS</span></label>' +
         '<label><input type="radio" name="akses" value="RESTRICTED"' + (lama?.akses_kartu === 'RESTRICTED' ? ' checked' : '') + '><span class="restr-t">RESTRICTED</span></label></div></fieldset>' +
-      '<fieldset><legend>Unit yang diajukan</legend><p class="muted small">Centang unit, lalu pilih kode akses: <b>F</b> = full access, <b>R</b> = restricted.' + (lama ? ' Unit di kartu lama sudah tercentang.' : '') + '</p><div class="units-pick">' +
+      '<fieldset class="kim-only"><legend>Unit yang diajukan</legend><p class="muted small">Centang unit, lalu pilih kode akses: <b>F</b> = full access, <b>R</b> = restricted.' + (lama ? ' Unit di kartu lama sudah tercentang.' : '') + '</p><div class="units-pick">' +
         state.jenisUnit.map(u => '<div class="up"><label><input type="checkbox" name="u" value="' + u.kode + '"' + (unitAda.has(u.kode) ? ' checked' : '') + '> ' + esc(u.nama) + (u.sim_min ? ' <small class="muted">(SIM ' + u.sim_min + ')</small>' : '') + '</label>' +
           '<span class="fr"><label><input type="radio" name="a_' + u.kode + '" value="F"' + (unitAda.get(u.kode) !== 'R' ? ' checked' : '') + '>F</label><label><input type="radio" name="a_' + u.kode + '" value="R"' + (unitAda.get(u.kode) === 'R' ? ' checked' : '') + '>R</label></span></div>').join('') +
       '</div></fieldset>' +
@@ -506,14 +512,18 @@
       '<div class="actions"><button class="btn primary" id="simpanbaru">Simpan pengajuan</button></div></form>';
     let pilihKr = kr;
     const infoJenis = () => {
+      const nk = $('#fbaru').kat.value === 'non_kimper';
+      $$('#fbaru .kim-only').forEach(x => x.hidden = nk);
+      const tu = $('#fbaru input[name=jenis][value=tambah_unit]'); if (tu) { tu.closest('label').hidden = nk; if (nk && tu.checked) $('#fbaru input[name=jenis][value=baru]').checked = true; }
       const jn = $('#fbaru').jenis.value, tg = +(state.setting.kimper_tenggang_perpanjangan_hari ?? 30), box = $('#fbaru .jenis-info');
       const lewat = lama ? Math.round((new Date(new Date().toDateString()) - new Date(lama.berlaku_sampai + 'T00:00:00')) / 864e5) : 0;
       box.innerHTML = jn === 'perpanjangan' ? (lewat > tg
           ? '<div class="note err"><b>Telat perpanjang</b> — kartu lama habis ' + lewat + ' hari lalu (lewat tenggang ' + tg + ' hari). Syarat <b>lengkap seperti pengajuan baru</b> (KTP, pas foto, surat kompetensi, dst.). Nomor & ID kartu tetap, tercatat sebagai telat perpanjang.</div>'
-          : '<div class="note ok"><b>Perpanjangan cukup ujian teori.</b> Tidak perlu unggah dokumen. Ajukan sebelum masa berlaku habis (tenggang ' + tg + ' hari setelah habis)' + (lewat > 0 ? ' — kartu sudah habis ' + lewat + ' hari, sisa tenggang ' + (tg - lewat) + ' hari' : '') + '. Peserta ujian scan QR di HP-nya (tanpa akun) seperti pengajuan baru.</div>')
-        : jn === 'tambah_unit' ? '<div class="note ok"><b>Tambah unit:</b> wajib <b>surat keterangan kompetensi</b> untuk unit yang ditambahkan, lalu ujian teori.</div>' : '';
+          : '<div class="note ok"><b>Perpanjangan cukup ujian teori' + (nk ? ' (General Induksi)' : '') + '.</b> Tidak perlu unggah dokumen. Ajukan sebelum masa berlaku habis (tenggang ' + tg + ' hari setelah habis)' + (lewat > 0 ? ' — kartu sudah habis ' + lewat + ' hari, sisa tenggang ' + (tg - lewat) + ' hari' : '') + '. Peserta ujian scan QR di HP-nya (tanpa akun) seperti pengajuan baru.</div>')
+        : jn === 'tambah_unit' ? '<div class="note ok"><b>Tambah unit:</b> wajib <b>surat keterangan kompetensi</b> untuk unit yang ditambahkan, lalu ujian teori.</div>'
+        : nk ? '<div class="note ok"><b>Mine Permit non-KIMPER:</b> untuk karyawan yang tidak mengoperasikan unit. Syarat: KTP & pas foto, lalu <b>ujian General Induksi</b> (scan QR, nilai minimal 70).</div>' : '';
     };
-    $$('#fbaru input[name=jenis]').forEach(r => r.onchange = infoJenis); infoJenis();
+    $$('#fbaru input[name=jenis], #fbaru input[name=kat]').forEach(r => r.onchange = infoJenis); infoJenis();
     const cari = $('#krcari');
     if (cari) {
       let t; cari.oninput = () => { clearTimeout(t); t = setTimeout(async () => {
@@ -523,7 +533,7 @@
         $$('#krhasil [data-k]').forEach(b => b.onclick = async () => {
           pilihKr = JSON.parse(b.dataset.k); $('#krpick').innerHTML = krChip(pilihKr); $('#krhasil').innerHTML = ''; cari.value = ''; $('#krbaru').open = false;
           // otomatis isi dari Mine Permit terakhir orang ini
-          const [last] = await q(sb.from('v_mine_permit').select('*').eq('karyawan_id', pilihKr.id).order('berlaku_sampai', { ascending: false }).limit(1));
+          const [last] = await q(sb.from('v_mine_permit').select('*').eq('karyawan_id', pilihKr.id).eq('kategori', $('#fbaru').kat.value).order('berlaku_sampai', { ascending: false }).limit(1));
           if (last) { lama = last; const f = $('#fbaru'); f.sim_jenis.value = last.sim_jenis || ''; f.sim_nomor.value = last.sim_nomor || ''; f.sim_berlaku.value = last.sim_berlaku || '';
             toast('Data SIM diisi dari Mine Permit terakhir ' + last.nomor); }
         });
@@ -532,8 +542,9 @@
     $('#fbaru').onsubmit = async e => {
       e.preventDefault(); const f = e.target, b = $('#simpanbaru');
       if (isPic() && pilihKr && pilihKr.perusahaan_id !== state.profile.perusahaan_id) return toast('Karyawan ini bukan dari ' + picPer().nama, 'err');
-      const units = $$('input[name=u]:checked', f).map(c => ({ jenis_unit: c.value, akses: (f['a_' + c.value].value || 'F') }));
-      if (!units.length) return toast('Pilih minimal satu unit', 'err');
+      const kat = f.kat.value;
+      const units = kat === 'non_kimper' ? [] : $$('input[name=u]:checked', f).map(c => ({ jenis_unit: c.value, akses: (f['a_' + c.value].value || 'F') }));
+      if (kat === 'kimper' && !units.length) return toast('Pilih minimal satu unit', 'err');
       busy(b, true);
       try {
         let kid = pilihKr?.id;
@@ -545,9 +556,10 @@
         }
         const jn = f.jenis.value;
         const p = await q(sb.from('kimper_pengajuan').insert({ karyawan_id: kid, jenis: jn, kimper_lama_id: jn !== 'baru' && lama ? lama.id : null,
-          sim_jenis: f.sim_jenis.value || null, sim_nomor: f.sim_nomor.value.trim() || null, sim_berlaku: f.sim_berlaku.value || null,
-          akses_kartu: f.akses.value, catatan: f.catatan.value || null, status: 'draft', dibuat_oleh: state.user.id }).select('id').single());
-        await q(sb.from('kimper_pengajuan_unit').insert(units.map(u => ({ ...u, pengajuan_id: p.id }))));
+          kategori: kat,
+          sim_jenis: kat === 'kimper' ? f.sim_jenis.value || null : null, sim_nomor: kat === 'kimper' ? f.sim_nomor.value.trim() || null : null, sim_berlaku: kat === 'kimper' ? f.sim_berlaku.value || null : null,
+          akses_kartu: kat === 'kimper' ? f.akses.value : 'FULL', catatan: f.catatan.value || null, status: 'draft', dibuat_oleh: state.user.id }).select('id').single());
+        if (units.length) await q(sb.from('kimper_pengajuan_unit').insert(units.map(u => ({ ...u, pengajuan_id: p.id }))));
         toast('Pengajuan tersimpan'); location.hash = '#/pengajuan/' + p.id;
       } catch (er) { toast(errMsg(er), 'err'); busy(b, false); }
     };
@@ -566,7 +578,8 @@
     ]);
     const k = p.karyawan, juMap = Object.fromEntries(state.jenisUnit.map(u => [u.kode, u]));
     const adaBerat = units.some(u => ['berat', 'khusus'].includes(juMap[u.jenis_unit]?.kelas));
-    const syarat = state.syarat.filter(s => s.berlaku_untuk === 'semua' || (s.berlaku_untuk === 'berat' && adaBerat));
+    const nkP = p.kategori === 'non_kimper';
+    const syarat = state.syarat.filter(s => (s.berlaku_untuk === 'semua' || (s.berlaku_untuk === 'berat' && adaBerat)) && !(nkP && ['KOMPETENSI', 'SERTOP', 'SIM'].includes(s.kode)));
     const docBy = Object.fromEntries(docs.map(d => [d.syarat_kode, d]));
     const fotoU = await fotoUrl(k.foto_path);
     const final = ['disetujui', 'ditolak'].includes(p.status);
@@ -581,7 +594,7 @@
     const bisaFoto = (isShe() && !final) || picBoleh;
     const idx = ALUR.indexOf(p.status);
     const nl = state.setting.kimper_nilai_lulus || {};
-    v.innerHTML = '<div class="page-head"><div><a href="#/pengajuan" class="back">‹ Pengajuan</a><h1>' + esc(k.nama) + '</h1><div class="muted">' + esc(p.nomor) + ' · ' + JENIS_P[p.jenis] + ' · ' + esc(k.perusahaan?.nama) + ' · NIK ' + esc(k.nik) + '</div></div>' +
+    v.innerHTML = '<div class="page-head"><div><a href="#/pengajuan" class="back">‹ Pengajuan</a><h1>' + esc(k.nama) + '</h1><div class="muted">' + esc(p.nomor) + ' · ' + (nkP ? '<b>Non-KIMPER</b> · ' : '') + JENIS_P[p.jenis] + ' · ' + esc(k.perusahaan?.nama) + ' · NIK ' + esc(k.nik) + '</div></div>' +
       '<span class="badge pst-' + p.status + '">' + PST[p.status] + '</span>' + (telat ? ' <span class="badge st-dicabut">TELAT PERPANJANG</span>' : '') + '</div>' +
       (p.status === 'ditolak' ? '<div class="note err">Ditolak: ' + esc(p.alasan_tolak) + '</div>' : '') +
       '<ol class="stepper">' + ALUR.map((s, i) => '<li class="' + (i < idx || p.status === 'disetujui' ? 'done' : i === idx ? 'now' : '') + '">' + PST[s] + '</li>').join('') + '</ol>' +
@@ -590,8 +603,8 @@
           (k.foto_path ? '<p class="small">' + ({ otomatis: 'Diatur otomatis dari wajah.', manual: 'Diatur manual.', resolusi_rendah: 'Foto kecil — hasil cetak kurang tajam.', wajah_tidak_terdeteksi: 'Wajah tidak terdeteksi — cek posisi.', kepala_terpotong: 'Kepala terpotong — sebaiknya foto ulang.', perlu_diganti: 'Foto wajib diganti.' }[k.foto_status] || '') + '</p>' : '<p class="small warn">Belum ada foto.</p>') +
           (bisaFoto ? '<button class="btn sm" id="pfoto">' + (k.foto_path ? 'Ganti / atur foto' : 'Ambil / unggah foto') + '</button>' : '') + '</div></div></div>' +
         '<div class="box"><h3>Data pengajuan</h3><dl>' +
-          '<dt>Akses</dt><dd>' + ((isShe() && !final) || (isPic() && p.status === 'draft') ? '<select id="pakses"><option' + (p.akses_kartu === 'FULL' ? ' selected' : '') + ' value="FULL">FULL ACCESS</option><option' + (p.akses_kartu === 'RESTRICTED' ? ' selected' : '') + ' value="RESTRICTED">RESTRICTED</option></select>' : esc(p.akses_kartu)) + '</dd>' +
-          '<dt>SIM</dt><dd>' + esc(p.sim_jenis || '-') + ' · ' + esc(p.sim_nomor || '-') + ' · s/d ' + tgl(p.sim_berlaku) + '</dd>' +
+          (nkP ? '' : '<dt>Akses</dt><dd>' + ((isShe() && !final) || (isPic() && p.status === 'draft') ? '<select id="pakses"><option' + (p.akses_kartu === 'FULL' ? ' selected' : '') + ' value="FULL">FULL ACCESS</option><option' + (p.akses_kartu === 'RESTRICTED' ? ' selected' : '') + ' value="RESTRICTED">RESTRICTED</option></select>' : esc(p.akses_kartu)) + '</dd>') +
+          (nkP ? '' : '<dt>SIM</dt><dd>' + esc(p.sim_jenis || '-') + ' · ' + esc(p.sim_nomor || '-') + ' · s/d ' + tgl(p.sim_berlaku) + '</dd>') +
           '<dt>Gol. darah</dt><dd>' + esc(k.golongan_darah || '-') + '</dd>' +
           (p.catatan ? '<dt>Catatan</dt><dd>' + esc(p.catatan) + '</dd>' : '') +
           (p.kimper_id ? '<dt>Mine Permit</dt><dd><a href="#/mp/' + p.kimper_id + '">Lihat Mine Permit ›</a></dd>' : '') + '</dl></div>' +
@@ -602,11 +615,11 @@
             (isShe() && !final ? (s.kode === 'FOTO' && k.foto_path ? '<button class="btn sm" data-pakaifoto="' + s.kode + '">Pakai pas foto</button>' : '') + '<label class="btn sm">Unggah<input type="file" accept="image/*,application/pdf" hidden data-up="' + s.kode + '"></label>' +
               (d && d.status !== 'valid' ? '<button class="btn sm ok" data-valid="' + d.id + '">Valid</button>' : '') + (d && d.status !== 'tidak_valid' ? '<button class="btn sm danger" data-tdk="' + d.id + '">Tidak valid</button>' : '') : '') + '</div></li>'; }).join('') + '</ul></div>' +
       '</section><section>' +
-        '<div class="box"><h3>Unit & hasil</h3><p class="muted small">Lulus bila nilai ujian teori ≥ ' + (nl.teori ?? 70) + (aturan && !aturan.kompetensi ? ' (perpanjangan: cukup ujian teori).' : ' dan <b>surat pernyataan kompetensi</b> valid (pengganti uji praktik).') + ' Kode akses: F = full, R = restricted.</p><table class="tbl"><thead><tr><th>Unit</th><th>Akses</th><th>Nilai teori</th><th>Hasil</th></tr></thead><tbody>' +
+        (nkP ? '' : '<div class="box"><h3>Unit & hasil</h3><p class="muted small">Lulus bila nilai ujian teori ≥ ' + (nl.teori ?? 70) + (aturan && !aturan.kompetensi ? ' (perpanjangan: cukup ujian teori).' : ' dan <b>surat pernyataan kompetensi</b> valid (pengganti uji praktik).') + ' Kode akses: F = full, R = restricted.</p><table class="tbl"><thead><tr><th>Unit</th><th>Akses</th><th>Nilai teori</th><th>Hasil</th></tr></thead><tbody>' +
           units.map(u => '<tr data-uid="' + u.id + '"><td>' + esc(juMap[u.jenis_unit]?.nama || u.jenis_unit) + '</td>' +
             (isShe() && !final ? '<td><select data-f="akses"><option' + (u.akses === 'F' ? ' selected' : '') + '>F</option><option' + (u.akses === 'R' ? ' selected' : '') + '>R</option></select></td>' : '<td>' + u.akses + '</td>') +
             '<td>' + (u.nilai_teori ?? '<span class="muted">dari ujian</span>') + '</td>' +
-            '<td>' + (u.lulus === true ? '<span class="badge st-aktif">Lulus</span>' : u.lulus === false ? '<span class="badge st-dicabut">Tidak lulus</span>' : '<span class="muted">—</span>') + '</td></tr>').join('') + '</tbody></table></div>' +
+            '<td>' + (u.lulus === true ? '<span class="badge st-aktif">Lulus</span>' : u.lulus === false ? '<span class="badge st-dicabut">Tidak lulus</span>' : '<span class="muted">—</span>') + '</td></tr>').join('') + '</tbody></table></div>') +
         '<div class="box"><h3>Kelengkapan</h3><div id="kurang">' + ((kurang || []).length ? '<ul class="plain warn-list">' + kurang.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '<p class="ok-t">Semua syarat lengkap.</p>') + '</div></div>' +
         '<div class="box" id="ujianbox"><h3>Ujian teori</h3><p class="muted small">Memuat…</p></div>' +
         '<div class="box"><h3>Tindakan</h3><div class="actions" id="pact"></div></div>' +
@@ -617,7 +630,7 @@
     if ((isShe() || isPic()) && p.status === 'draft') btns.push(['diajukan', isPic() ? 'Kirim ke SHE HM' : 'Ajukan', 'primary']);
     if (isShe() && p.status === 'diajukan') btns.push(['verifikasi_dok', perp && !telat ? 'Mulai periksa data perpanjangan' : 'Mulai verifikasi dokumen', 'primary']);
     if (isShe() && p.status === 'verifikasi_dok') btns.push(['uji', perp && !telat ? '✓ Data sesuai → buka ujian teori' : '✓ Setujui dokumen → buka ujian teori', 'primary']);
-    if (isShe() && p.status === 'uji' && units.some(u => u.lulus)) btns.push(['menunggu_approval', 'Kirim ke SPV untuk persetujuan', 'primary']);
+    if (isShe() && p.status === 'uji' && (nkP || units.some(u => u.lulus))) btns.push(['menunggu_approval', 'Kirim ke SPV untuk persetujuan', 'primary']);
     if (canApprove() && p.status === 'menunggu_approval') btns.push(['disetujui', p.jenis === 'perpanjangan' ? 'LULUS — setujui & perpanjang' : 'LULUS — terbitkan Mine Permit', 'primary'], ['tidaklulus', 'TIDAK LULUS', 'danger']);
     if (isShe() && !final) btns.push(['ditolak', 'Tolak', 'danger']);
     if ((isShe() || isPic()) && p.status === 'draft') btns.push(['hapus', 'Hapus draft', 'ghost']);

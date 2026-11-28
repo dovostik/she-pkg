@@ -38,6 +38,17 @@
 .mpc .g { background: #92D050; } .mpc .y { background: #FFFF00; } .mpc .r { background: #FF0000; }
 .mpc .dots i.bolong::after { content: ""; position: absolute; inset: .59mm; border-radius: 50%; background: #fff; border: .17mm solid #333; }
 
+/* non-KIMPER: tanpa pita akses; belakang = ketentuan, nomor darurat, persetujuan KTT, QR */
+.mpc .front.nk .co { margin-top: 2.2mm; } .mpc .front.nk .foto { margin-top: 2mm; } .mpc .front.nk .nama { margin-top: 2.2mm; } .mpc .front.nk .jab { margin-top: 1mm; }
+.mpc .acc.nk { background: none; border-bottom: none; height: 2.6mm; }
+.mpc .back.nk .kh { height: 6.3mm; line-height: 6.13mm; text-align: center; font-weight: bold; font-size: 4.2mm; background: #92D050; border-bottom: .29mm solid #000; flex: none; }
+.mpc .ket { list-style: none; padding: .9mm .9mm .4mm; font-size: 1.86mm; font-weight: bold; line-height: 2.25mm; flex: none; }
+.mpc .ket li { display: flex; gap: .6mm; margin-bottom: .75mm; } .mpc .ket li span { flex: none; }
+.mpc .dar { border-top: .21mm solid #000; text-align: center; font-size: 1.9mm; font-weight: bold; padding: .7mm 0; line-height: 2.3mm; flex: none; }
+.mpc .dar b { display: block; font-size: 2.3mm; }
+.mpc .back.nk .appr { height: 14.2mm; }
+.mpc .back.nk .qrimg { width: 19mm; height: 19mm; }
+
 /* Lembar A4 tegak (portrait), 6 kartu: 2 kolom x 3 baris */
 .mp-sheet { width: 210mm; height: 297mm; display: grid; grid-template-columns: 100mm 100mm; grid-template-rows: 80mm 80mm 80mm;
   column-gap: 0; row-gap: 8mm; justify-content: center; align-content: center; background: #fff; overflow: hidden; }

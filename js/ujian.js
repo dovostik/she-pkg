@@ -61,7 +61,7 @@
       '<dt>Perusahaan</dt><dd>' + esc(p.perusahaan || '-') + '</dd><dt>Jabatan</dt><dd>' + esc(p.jabatan || '-') + '</dd><dt>Unit</dt><dd>' + esc((i.unit || []).join(', ') || '-') + '</dd>' +
       '<dt>Permohonan</dt><dd>' + esc(i.nomor) + '</dd></dl></div>' +
       '<div class="note">' + (i.berjalan ? '<b>Ujian sedang berjalan</b> — lanjutkan di HP ini.' : 'Percobaan ke-<b>' + (i.percobaan + 1) + '</b> dari ' + i.maks + '. Waktu <b>' + i.durasi + ' menit</b> mulai berjalan saat Anda menekan <b>Mulai ujian</b>.') +
-      '<br>Soal: pilihan ganda + arti rambu. Jawaban tersimpan otomatis. Kerjakan sendiri, tanpa bantuan orang lain.</div>' +
+      '<br>' + (i.kategori === 'non_kimper' ? '<b>Ujian General Induksi</b> (Mine Permit non-KIMPER). ' : '') + 'Soal pilihan ganda A–D. Jawaban tersimpan otomatis. Kerjakan sendiri, tanpa bantuan orang lain.</div>' +
       '<label class="cek"><input type="checkbox" id="saya"> Saya adalah <b>' + esc(p.nama) + '</b> dan akan mengerjakan ujian ini sendiri.</label>' +
       '<div class="actions"><button class="btn primary" id="mulai" disabled>' + (i.berjalan ? 'Lanjutkan ujian' : 'Mulai ujian') + '</button><a class="btn ghost" href="./">Bukan saya</a></div>');
     $('#saya').onchange = e => $('#mulai').disabled = !e.target.checked;
@@ -129,7 +129,7 @@
     const [sesi, soalR] = await Promise.all([q(sb.from('ujian_sesi').select('id,percobaan,mulai_at,selesai_at,status,jawaban,benar_pg,jumlah_pg,jumlah_rambu,nilai,lulus,nilai_rambu').eq('pengajuan_id', p.id).order('percobaan')),
       she ? q(sb.from('ujian_soal').select('id,no,teks,gambar,kunci,pilihan').eq('aktif', true).order('no')).then(x => x.filter(s => !(s.pilihan || []).length)) : Promise.resolve([])]);
     if (p.status !== 'uji' && !sesi.length) { el.remove(); return; }
-    const siap = !!A().state.setting.ujian_kunci_siap, min = (A().state.setting.kimper_nilai_lulus || {}).teori ?? 70;
+    const siap = !!A().state.setting[p.kategori === 'non_kimper' ? 'ujian_kunci_siap_non_kimper' : 'ujian_kunci_siap'], min = (A().state.setting.kimper_nilai_lulus || {}).teori ?? 70;
     let html = '<h3>Ujian teori</h3>';
     if (p.status === 'uji' && p.ujian_token) {
       let svg = ''; try { const qr = qrcode(0, 'M'); qr.addData(urlUjian(p.ujian_token)); qr.make(); svg = qr.createSvgTag({ cellSize: 5, margin: 2, scalable: true }); } catch (e) { }
@@ -158,24 +158,26 @@
   async function viewBank(v) {
     if (!A().isShe()) { v.innerHTML = '<div class="empty">Khusus tim SHE.</div>'; return; }
     const sb = A().sb, q = A().q;
-    const [soal, st] = await Promise.all([q(sb.from('ujian_soal').select('*').order('tipe').order('no')), q(sb.from('setting').select('k,v').in('k', ['ujian_kunci_siap', 'ujian_durasi_menit', 'ujian_maks_percobaan', 'kimper_nilai_lulus']))]);
-    const S = Object.fromEntries(st.map(x => [x.k, x.v])), siap = !!S.ujian_kunci_siap;
+    const bank = new URLSearchParams(location.hash.split('?')[1] || '').get('bank') === 'non_kimper' ? 'non_kimper' : 'kimper', kSiap = bank === 'non_kimper' ? 'ujian_kunci_siap_non_kimper' : 'ujian_kunci_siap';
+    const [soal, st] = await Promise.all([q(sb.from('ujian_soal').select('*').eq('bank', bank).order('tipe').order('no')), q(sb.from('setting').select('k,v').in('k', [kSiap, 'ujian_durasi_menit', 'ujian_maks_percobaan', 'kimper_nilai_lulus']))]);
+    const S = Object.fromEntries(st.map(x => [x.k, x.v])), siap = !!S[kSiap];
     const pg = soal.filter(s => s.tipe === 'pg'), rb = soal.filter(s => s.tipe === 'rambu'), aktif = soal.filter(s => s.aktif);
     const tanpa = aktif.filter(s => (s.pilihan || []).length && !['a', 'b', 'c', 'd'].includes(s.kunci)).length;
     const kartuSoal = (s, label) => '<div class="box soal-bank" data-id="' + s.id + '"><p><b>' + label + '.</b> ' + esc(s.teks) + '</p>' + (s.gambar ? '<img class="rambu" src="' + esc(s.gambar) + '" alt="">' : '') +
       ((s.pilihan || []).length ? s.pilihan.map(o => '<label class="opsi' + (s.kunci === o.k ? ' kunci' : '') + '"><input type="radio" name="k' + s.id + '" value="' + o.k + '"' + (s.kunci === o.k ? ' checked' : '') + '><span><b>' + o.k + '.</b> ' + esc(o.t) + '</span></label>').join('')
         : '<label class="lbl">Jawaban acuan (dinilai SHE)<input name="acuan" value="' + esc(s.kunci || '') + '"></label>') + '</div>';
-    v.innerHTML = '<div class="page-head"><div><a href="#/pengajuan" class="back">‹ Pengajuan</a><h1>Bank soal ujian teori</h1><div class="muted">' + aktif.length + ' soal (' + pg.length + ' umum + ' + rb.length + ' rambu) · pilihan a–d · urutan soal & pilihan diacak per peserta · ' + (S.ujian_durasi_menit || 30) + ' menit · maks ' + (S.ujian_maks_percobaan || 2) + ' percobaan · lulus ≥ ' + ((S.kimper_nilai_lulus || {}).teori ?? 70) + '</div></div></div>' +
+    v.innerHTML = '<div class="page-head"><div><a href="#/pengajuan" class="back">‹ Pengajuan</a><h1>Bank soal — ' + (bank === 'non_kimper' ? 'Non-KIMPER (General Induksi)' : 'KIMPER') + '</h1><div class="muted">' + aktif.length + ' soal (' + pg.length + ' umum + ' + rb.length + ' rambu) · pilihan a–d · urutan soal & pilihan diacak per peserta · ' + (S.ujian_durasi_menit || 30) + ' menit · maks ' + (S.ujian_maks_percobaan || 2) + ' percobaan · lulus ≥ ' + ((S.kimper_nilai_lulus || {}).teori ?? 70) + '</div></div></div>' +
+      '<div class="seg bank-tab"><a class="btn sm' + (bank === 'kimper' ? ' primary' : '') + '" href="#/ujian">Soal KIMPER</a><a class="btn sm' + (bank === 'non_kimper' ? ' primary' : '') + '" href="#/ujian?bank=non_kimper">Soal Non-KIMPER (General Induksi)</a></div>' +
       '<div class="note ' + (siap ? 'ok' : 'warn') + '">' + (siap ? '<b>Ujian DIBUKA.</b> Peserta dengan QR permohonan bisa mengerjakan ujian.' : '<b>Ujian DITUTUP.</b> ' + (tanpa ? tanpa + ' soal belum punya kunci jawaban.' : 'Semua kunci sudah diisi — periksa lalu tekan Konfirmasi.')) +
       ' <button class="btn sm ' + (siap ? 'danger' : 'primary') + '" id="siap"' + (!siap && tanpa ? ' disabled' : '') + '>' + (siap ? 'Tutup ujian' : 'Konfirmasi kunci & buka ujian') + '</button></div>' +
       '<p class="small muted">Klik pilihan untuk menandai kunci jawaban (hijau, tersimpan otomatis). Kunci tidak pernah dikirim ke HP peserta.</p>' +
-      pg.map(s => kartuSoal(s, s.no)).join('') + '<h3>Soal rambu</h3>' + rb.map(s => kartuSoal(s, 'Rambu ' + s.no)).join('');
+      pg.map(s => kartuSoal(s, s.no)).join('') + (rb.length ? '<h3>Soal rambu</h3>' + rb.map(s => kartuSoal(s, 'Rambu ' + s.no)).join('') : '');
     $$('.soal-bank input[type=radio]').forEach(x => x.onchange = async () => { const box = x.closest('.soal-bank');
       try { await q(sb.from('ujian_soal').update({ kunci: x.value, diubah_oleh: A().state.user.id, diubah_at: new Date().toISOString() }).eq('id', box.dataset.id));
         $$('.opsi', box).forEach(l => l.classList.toggle('kunci', $('input', l).checked)); A().toast('Kunci soal disimpan'); } catch (e) { A().toast(A().errMsg(e), 'err'); } });
     $$('.soal-bank input[name=acuan]').forEach(x => x.onchange = async () => { try { await q(sb.from('ujian_soal').update({ kunci: x.value.trim(), diubah_oleh: A().state.user.id, diubah_at: new Date().toISOString() }).eq('id', x.closest('.soal-bank').dataset.id)); A().toast('Acuan disimpan'); } catch (e) { A().toast(A().errMsg(e), 'err'); } });
     $('#siap').onclick = async e => { if (!confirm(siap ? 'Tutup ujian? Peserta tidak bisa memulai ujian baru.' : 'Kunci jawaban sudah benar dan ujian dibuka?')) return;
-      try { await q(sb.rpc('ujian_atur_siap', { p_siap: !siap })); A().state.setting.ujian_kunci_siap = !siap; A().toast(siap ? 'Ujian ditutup' : 'Ujian dibuka'); A().route(); } catch (er) { A().toast(A().errMsg(er), 'err'); } };
+      try { await q(sb.rpc('ujian_atur_siap', { p_siap: !siap, p_bank: bank })); A().state.setting[kSiap] = !siap; A().toast(siap ? 'Ujian ditutup' : 'Ujian dibuka'); A().route(); } catch (er) { A().toast(A().errMsg(er), 'err'); } };
   }
 
   window.Ujian = { viewPublik, kotakPermohonan, viewBank, urlUjian };

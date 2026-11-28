@@ -237,3 +237,5 @@ label.cek { display: flex; gap: .5rem; align-items: flex-start; margin: .8rem 0;
 .pub-head { display: flex; align-items: center; gap: .45rem; } .pub-logo { width: 30px; height: 30px; background: #fff; border-radius: 7px; padding: 3px; flex: none; }
 .pasang-btn { margin-top: .9rem; background: #fff; border: 2px solid var(--green); color: var(--green); font-weight: 700; }
 .pasang-langkah { padding-left: 1.2rem; line-height: 1.6; } .ikon-share { display: inline-block; border: 1px solid #aaa; border-radius: 4px; padding: 0 .3rem; }
+.bank-tab { display: flex; gap: .4rem; flex-wrap: wrap; margin-bottom: .6rem; }
+.badge.nk { background: #e8eef7; color: #034896; border: 1px solid #b9cbe6; }
