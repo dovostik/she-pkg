@@ -6,7 +6,7 @@
 .mpc .front { width: 50mm; flex: none; border-right: .21mm dashed #000; display: flex; flex-direction: column; align-items: center; overflow: hidden; }
 .mpc .back { width: 50mm; flex: none; display: flex; flex-direction: column; overflow: hidden; }
 .mpc .hdr { height: 7.56mm; width: 100%; display: flex; align-items: center; justify-content: space-between; padding: 0 1.26mm; }
-.mpc .hm { height: 4.37mm; } .mpc .k3 { height: 6.3mm; }
+.mpc .hm { height: 4.37mm; max-width: 36mm; object-fit: contain; object-position: left center; } .mpc .hm.ow-HK { height: 4.6mm; } .mpc .k3 { height: 6.3mm; }
 .mpc .title { height: 6.72mm; line-height: 6.72mm; color: #e00; font-weight: 900; font-size: 5.54mm; letter-spacing: .17mm; white-space: nowrap; }
 .mpc .acc { height: 6.3mm; width: 100%; line-height: 6.13mm; text-align: center; font-weight: bold; font-size: 5.04mm;
   border-top: .29mm solid #000; border-bottom: .29mm solid #000; white-space: nowrap; }

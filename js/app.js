@@ -22,6 +22,11 @@
   const isPic = () => role() === 'pic_kontraktor';
   const canAjukan = () => isShe() || isPic();
   const picPer = () => state.perusahaan.find(p => p.id === state.profile?.perusahaan_id);
+  // owner Mine Permit: HM (PT Hamparan Mulya) & HK (PT Hamparan Karunia)
+  const ownerList = () => { const o = Object.values(state.owners || {}); return o.length ? o : Object.values(MPCard.OWN); };
+  const ownerNm = k => ((state.owners || {})[k || 'HM'] || MPCard.OWN[k || 'HM'] || {}).singkat || k;
+  const ownBadge = k => '<span class="badge own own-' + esc(k || 'HM') + '">' + esc(ownerNm(k)) + '</span>';
+  const kartuOpt = (c, x) => Object.assign({ ow: (state.owners || {})[c.owner || 'HM'], ktt: state.setting.ktt_nama, persetujuan: state.setting.mp_judul_persetujuan, darurat: state.setting.mp_nomor_darurat }, x || {});
 
   /* ---------- util UI ---------- */
   function toast(msg, kind) {
@@ -61,18 +66,20 @@
   const bacaLokal = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } };
   async function loadRef() {
     const c = bacaLokal('she_ref', null);
-    if (!navigator.onLine && c) { Object.assign(state, { perusahaan: c.perusahaan, jenisUnit: c.jenisUnit, syarat: c.syarat }); Object.assign(state.setting, c.setting || {}); return; }
-    try { await loadRefOnline(); simpanLokal('she_ref', { perusahaan: state.perusahaan, jenisUnit: state.jenisUnit, syarat: state.syarat, setting: state.setting }); }
-    catch (e) { if (!c) throw e; Object.assign(state, { perusahaan: c.perusahaan, jenisUnit: c.jenisUnit, syarat: c.syarat }); Object.assign(state.setting, c.setting || {}); }
+    if (!navigator.onLine && c) { Object.assign(state, { perusahaan: c.perusahaan, jenisUnit: c.jenisUnit, syarat: c.syarat, owners: c.owners || {} }); Object.assign(state.setting, c.setting || {}); return; }
+    try { await loadRefOnline(); simpanLokal('she_ref', { perusahaan: state.perusahaan, jenisUnit: state.jenisUnit, syarat: state.syarat, setting: state.setting, owners: state.owners }); }
+    catch (e) { if (!c) throw e; Object.assign(state, { perusahaan: c.perusahaan, jenisUnit: c.jenisUnit, syarat: c.syarat, owners: c.owners || {} }); Object.assign(state.setting, c.setting || {}); }
   }
   async function loadRefOnline() {
-    const [per, ju, sy, st] = await Promise.all([
+    const [per, ju, sy, st, ow] = await Promise.all([
       q(sb.from('perusahaan').select('id,nama,kode,jenis').eq('aktif', true).order('nama')),
       q(sb.from('kimper_jenis_unit').select('kode,nama,kelas,sim_min,urut').eq('aktif', true).order('urut')),
       q(sb.from('kimper_syarat').select('kode,nama,berlaku_untuk,wajib,urut').eq('aktif', true).order('urut')),
-      sb.from('setting').select('k,v')
+      sb.from('setting').select('k,v'),
+      sb.from('mp_owner').select('kode,nama,singkat,ktt,persetujuan,logo,ttd,urut').eq('aktif', true).order('urut')
     ]);
     state.perusahaan = per; state.jenisUnit = ju; state.syarat = sy;
+    state.owners = Object.fromEntries((ow.data || []).map(o => [o.kode, o]));
     (st.data || []).forEach(r => state.setting[r.k] = r.v);
   }
 
@@ -169,7 +176,7 @@
 
   /* ---------- login, daftar akun, menunggu persetujuan ---------- */
   const loginWrap = inner => '<div class="login"><div class="login-box">' + LOGO_BESAR + '<div class="pkg-nama">PADANG KARUNIA GROUP</div>' +
-    '<h1>SHE PKG</h1><p class="muted">Sistem Mine Permit, SHE &amp; gudang — PT Hamparan Mulya, Site Muara Teweh</p>' + inner + '<div id="pasang"></div></div></div>';
+    '<h1>SHE PKG</h1><p class="muted">Sistem Mine Permit, SHE &amp; gudang — PT Hamparan Mulya &amp; PT Hamparan Karunia, Site Muara Teweh</p>' + inner + '<div id="pasang"></div></div></div>';
   function viewLogin(pesan) {
     if (new URLSearchParams(location.search).has('lapor') && window.Hazard) return Hazard.viewPublik();
     if (window.Hazard) Hazard.kirimAntrianPublik();
@@ -268,19 +275,20 @@
 
   /* ---------- daftar Mine Permit ---------- */
   async function viewMP(v, params) {
-    const f = { q: params.get('q') || '', per: params.get('per') || '', kat: params.get('kat') || '', st: params.get('st') || 'aktif', hal: +(params.get('hal') || 0) };
+    const f = { q: params.get('q') || '', per: params.get('per') || '', kat: params.get('kat') || '', own: params.get('own') || '', st: params.get('st') || 'aktif', hal: +(params.get('hal') || 0) };
     const N = 40;
     v.innerHTML =
       '<div class="page-head"><h1>Mine Permit' + (isPic() && picPer() ? ' — ' + esc(picPer().nama) : '') + '</h1>' + (canAjukan() ? '<a class="btn primary" href="#/pengajuan/baru">+ Pengajuan baru</a>' : '') + '</div>' +
       '<form class="filters" id="fmp"><input type="search" name="q" placeholder="Cari nama, nomor, atau NIK…" value="' + esc(f.q) + '">' +
       '<select name="per"><option value="">Semua perusahaan</option>' + state.perusahaan.map(p => '<option value="' + p.id + '"' + (String(p.id) === f.per ? ' selected' : '') + '>' + esc(p.nama) + '</option>').join('') + '</select>' +
       '<select name="kat"><option value="">Semua kategori</option><option value="kimper"' + (f.kat === 'kimper' ? ' selected' : '') + '>KIMPER</option><option value="non_kimper"' + (f.kat === 'non_kimper' ? ' selected' : '') + '>Non-KIMPER</option></select>' +
+      '<select name="own"><option value="">Semua owner</option>' + ownerList().map(o => '<option value="' + esc(o.kode) + '"' + (o.kode === f.own ? ' selected' : '') + '>' + esc(o.singkat) + '</option>').join('') + '</select>' +
       '<select name="st">' + [['aktif', 'Aktif'], ['habis30', 'Habis ≤ 30 hari'], ['belumcetak', 'Aktif, belum dicetak'], ['kadaluarsa', 'Kadaluarsa'], ['semua', 'Semua status'], ['tidakaktif', 'Tidak aktif (dinonaktifkan)']].map(([k, t]) => '<option value="' + k + '"' + (k === f.st ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>' +
       '<button class="btn">Cari</button></form>' +
       '<div class="printbar no-print" id="pbar"></div><div id="mplist" class="loading">Memuat…</div>';
-    $('#fmp').onsubmit = e => { e.preventDefault(); const d = new FormData(e.target); location.hash = '#/mp?' + new URLSearchParams({ q: d.get('q'), per: d.get('per'), kat: d.get('kat'), st: d.get('st') }); };
+    $('#fmp').onsubmit = e => { e.preventDefault(); const d = new FormData(e.target); location.hash = '#/mp?' + new URLSearchParams({ q: d.get('q'), per: d.get('per'), kat: d.get('kat'), own: d.get('own'), st: d.get('st') }); };
     renderPilih();
-    let qy = filterMP(sb.from('v_mine_permit').select('id,nomor,status,berlaku_sampai,akses_kartu,kategori,nama,nik,jabatan,perusahaan,foto_path,unit,dicetak_at,jml_pelanggaran,nonaktif_alasan', { count: 'exact' }), f)
+    let qy = filterMP(sb.from('v_mine_permit').select('id,nomor,status,berlaku_sampai,akses_kartu,kategori,owner,nama,nik,jabatan,perusahaan,foto_path,unit,dicetak_at,jml_pelanggaran,nonaktif_alasan', { count: 'exact' }), f)
       .range(f.hal * N, f.hal * N + N - 1);
     const { data, count, error } = await qy; if (error) throw error;
     const urls = await fotoUrls(data.map(r => r.foto_path));
@@ -294,7 +302,7 @@
       '<a href="#/mp/' + r.id + '" class="mp-link"><span class="thumb">' + (urls[r.foto_path] ? '<img loading="lazy" src="' + esc(urls[r.foto_path]) + '" alt="">' : '') + '</span>' +
       '<span class="mp-main"><b>' + esc(r.nama) + '</b><small>' + esc(r.nomor) + ' · ' + esc(r.perusahaan) + '</small>' +
       '<small class="units">' + esc((r.unit || []).map(u => u.kode + ' (' + u.akses + ')').join(', ')) + '</small></span>' +
-      '<span class="mp-side">' + statusBadge(r.status) + (r.kategori === 'non_kimper' ? '<span class="badge nk">NON-KIMPER</span>' : r.akses_kartu === 'RESTRICTED' ? '<span class="badge restr">RESTRICTED</span>' : '') +
+      '<span class="mp-side">' + statusBadge(r.status) + ownBadge(r.owner) + (r.kategori === 'non_kimper' ? '<span class="badge nk">NON-KIMPER</span>' : r.akses_kartu === 'RESTRICTED' ? '<span class="badge restr">RESTRICTED</span>' : '') +
       '<small>s/d ' + tgl(r.berlaku_sampai) + '</small>' + (r.jml_pelanggaran ? '<small class="warn">' + r.jml_pelanggaran + ' pelanggaran</small>' : '') +
       (r.status === 'aktif' && !r.dicetak_at ? '<small class="muted">belum dicetak</small>' : '') + (r.status === 'nonaktif' ? '<small class="muted">' + esc(r.nonaktif_alasan || '') + '</small>' : '') + '</span></a></div>').join('') + '</div>' +
       pager(f, count, N, 'mp');
@@ -313,6 +321,7 @@
     if (f.q) { const s = f.q.replace(/[%,()]/g, ' ').trim(); qy = qy.or('nama.ilike.%' + s + '%,nomor.ilike.%' + s + '%,nik.ilike.%' + s + '%,nomor_lama.ilike.%' + s + '%'); }
     if (f.per) qy = qy.eq('perusahaan_id', f.per);
     if (f.kat) qy = qy.eq('kategori', f.kat);
+    if (f.own) qy = qy.eq('owner', f.own);
     if (f.st === 'aktif') qy = qy.eq('status', 'aktif');
     if (f.st === 'kadaluarsa') qy = qy.eq('status', 'kadaluarsa');
     if (f.st === 'semua') qy = qy.neq('status', 'nonaktif');
@@ -366,8 +375,8 @@
     const FS = { otomatis: '', manual: '', resolusi_rendah: 'Foto kurang tajam', wajah_tidak_terdeteksi: 'Foto perlu dicek', kepala_terpotong: 'Kepala terpotong', perlu_diganti: 'Foto wajib diganti' };
     v.innerHTML =
       '<div class="page-head"><div><a href="#/mp" class="back">‹ Mine Permit</a><h1>' + esc(c.nama) + '</h1><div class="muted">' + esc(c.nomor) + ' · ' + esc(c.perusahaan) + (c.subkon ? ' (' + esc(c.subkon) + ')' : '') + ' · NIK ' + esc(c.nik) + '</div></div>' +
-      '<div class="head-badges">' + statusBadge(c.status) + (c.kategori === 'non_kimper' ? '<span class="badge nk">NON-KIMPER</span>' : c.akses_kartu === 'RESTRICTED' ? '<span class="badge restr">RESTRICTED</span>' : '<span class="badge full">FULL ACCESS</span>') + '</div></div>' +
-      '<div class="detail-grid"><section class="card-preview"><div class="scaler">' + MPCard.renderCard(c, { foto: url, ktt: state.setting.ktt_nama, persetujuan: state.setting.mp_judul_persetujuan, darurat: state.setting.mp_nomor_darurat, accident: acc }) + '</div>' +
+      '<div class="head-badges">' + statusBadge(c.status) + ownBadge(c.owner) + (c.kategori === 'non_kimper' ? '<span class="badge nk">NON-KIMPER</span>' : c.akses_kartu === 'RESTRICTED' ? '<span class="badge restr">RESTRICTED</span>' : '<span class="badge full">FULL ACCESS</span>') + '</div></div>' +
+      '<div class="detail-grid"><section class="card-preview"><div class="scaler">' + MPCard.renderCard(c, kartuOpt(c, { foto: url, accident: acc })) + '</div>' +
       (FS[kr.foto_status] ? '<div class="note warn">' + FS[kr.foto_status] + '</div>' : '') +
       (c.status === 'nonaktif' ? '<div class="note err"><b>Mine Permit dinonaktifkan</b> ' + tgl(c.nonaktif_at) + ': ' + esc(c.nonaktif_alasan || '-') + '<br><small>Tidak muncul di daftar biasa, dan saat discan dinyatakan TIDAK BOLEH.</small></div>' : '') +
       (() => { const st = c.status_asli || c.status; if (!['aktif', 'kadaluarsa'].includes(st)) return '';
@@ -386,7 +395,7 @@
         '<div class="box"><h3>Data</h3><dl>' +
           '<dt>Berlaku sampai</dt><dd>' + tgl(c.berlaku_sampai) + (c.perpanjangan_ke ? ' <span class="muted">(diperpanjang ' + c.perpanjangan_ke + '×)</span>' : '') + '</dd>' +
           (c.telat_perpanjang_ke ? '<dt>Catatan</dt><dd><span class="badge st-dicabut">Telat perpanjang ' + c.telat_perpanjang_ke + '×</span> <small class="muted">terakhir ' + tgl(c.telat_perpanjang_terakhir) + '</small></dd>' : '') +
-          '<dt>Kategori</dt><dd>' + (c.kategori === 'non_kimper' ? 'Non-KIMPER (tidak boleh mengoperasikan unit)' : 'KIMPER') + '</dd>' +
+          '<dt>Owner</dt><dd>' + esc(((state.owners || {})[c.owner || 'HM'] || {}).nama || ownerNm(c.owner)) + '</dd><dt>Kategori</dt><dd>' + (c.kategori === 'non_kimper' ? 'Non-KIMPER (tidak boleh mengoperasikan unit)' : 'KIMPER') + '</dd>' +
           (c.kategori === 'non_kimper' ? '' : '<dt>SIM</dt><dd>' + esc(c.sim_jenis || '-') + ' · ' + esc(c.sim_nomor || '-') + ' · s/d ' + tgl(c.sim_berlaku) + '</dd>') +
           '<dt>Gol. darah</dt><dd>' + (isShe() ? '<select id="gd"><option value="">—</option>' + ['A', 'B', 'AB', 'O', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map(g => '<option' + (g === c.golongan_darah ? ' selected' : '') + '>' + g + '</option>').join('') + '</select>' : esc(c.golongan_darah || '-')) + '</dd>' +
           '<dt>Dicetak</dt><dd>' + (c.dicetak_at ? tgl(c.dicetak_at) + ' (' + c.cetak_ke + '×)' : 'Belum') + '</dd>' +
@@ -446,7 +455,7 @@
       '<div class="actions"><button class="btn primary" id="print">Cetak / simpan PDF</button></div></div>' +
       '<div class="note no-print">Di jendela cetak pilih <b>kertas A4, orientasi tegak (portrait), skala 100% (jangan "Fit to page"), margin: None</b>, dan centang <b>Background graphics</b>. Tiap kartu dicetak 10 × 8 cm, lipat di garis putus-putus → kartu 5 × 8 cm (depan kiri, belakang kanan).</div>' +
       (noFoto.length ? '<div class="note warn no-print">' + noFoto.length + ' kartu belum punya foto: ' + esc(noFoto.map(r => r.nama).join(', ')) + '</div>' : '') +
-      '<div class="print-area">' + sheets.map((s, i) => '<div class="sheet-lbl no-print">Lembar ' + (i + 1) + ' dari ' + sheets.length + '</div><div class="mp-sheet">' + s.map(c => '<div class="cell">' + MPCard.renderCard(c, { foto: urls[c.foto_path], ktt: state.setting.ktt_nama, persetujuan: state.setting.mp_judul_persetujuan, darurat: state.setting.mp_nomor_darurat }) +
+      '<div class="print-area">' + sheets.map((s, i) => '<div class="sheet-lbl no-print">Lembar ' + (i + 1) + ' dari ' + sheets.length + '</div><div class="mp-sheet">' + s.map(c => '<div class="cell">' + MPCard.renderCard(c, kartuOpt(c, { foto: urls[c.foto_path] })) +
         (params.get('ids') ? '' : '<button class="btn sm danger buang no-print" data-buang="' + c.id + '" title="Keluarkan dari cetakan">×</button>') + '</div>').join('') + '</div>').join('') + '</div>';
     $$('[data-buang]').forEach(b => b.onclick = () => { state.pilih.delete(b.dataset.buang); simpanPilih(); route(); });
     $('#print').onclick = async () => {
@@ -463,11 +472,11 @@
     const st = params.get('st') || 'proses';
     v.innerHTML = '<div class="page-head"><h1>Pengajuan Mine Permit</h1><div class="actions">' + (isShe() ? '<a class="btn" href="#/ujian">Bank soal ujian</a>' : '') + (canAjukan() ? '<a class="btn primary" href="#/pengajuan/baru">+ Pengajuan baru</a>' : '') + '</div></div>' +
       '<div class="tabs">' + [['proses', 'Dalam proses'], ['menunggu_approval', 'Menunggu persetujuan'], ['disetujui', 'Disetujui'], ['ditolak', 'Ditolak'], ['semua', 'Semua']].map(([k, t]) => '<a href="#/pengajuan?st=' + k + '"' + (k === st ? ' class="on"' : '') + '>' + t + '</a>').join('') + '</div><div id="plist" class="loading">Memuat…</div>';
-    let qy = sb.from('kimper_pengajuan').select('id,nomor,jenis,kategori,status,akses_kartu,created_at,updated_at,karyawan:karyawan_id(nama,nik,perusahaan:perusahaan_id(nama))').order('updated_at', { ascending: false }).limit(100);
+    let qy = sb.from('kimper_pengajuan').select('id,nomor,jenis,kategori,owner,status,akses_kartu,created_at,updated_at,karyawan:karyawan_id(nama,nik,perusahaan:perusahaan_id(nama))').order('updated_at', { ascending: false }).limit(100);
     if (st === 'proses') qy = qy.in('status', ['draft', 'diajukan', 'verifikasi_dok', 'uji']);
     else if (st !== 'semua') qy = qy.eq('status', st);
     const data = await q(qy); const L = $('#plist'); if (!L) return; L.className = '';
-    L.innerHTML = data.length ? '<div class="mp-list">' + data.map(p => '<a class="mp-row mp-link" href="#/pengajuan/' + p.id + '"><span class="mp-main"><b>' + esc(p.karyawan?.nama) + '</b><small>' + esc(p.nomor) + ' · ' + (p.kategori === 'non_kimper' ? 'Non-KIMPER · ' : '') + JENIS_P[p.jenis] + ' · ' + esc(p.karyawan?.perusahaan?.nama) + '</small></span>' +
+    L.innerHTML = data.length ? '<div class="mp-list">' + data.map(p => '<a class="mp-row mp-link" href="#/pengajuan/' + p.id + '"><span class="mp-main"><b>' + esc(p.karyawan?.nama) + '</b><small>' + esc(p.nomor) + ' · ' + (p.owner && p.owner !== 'HM' ? '<b>' + esc(ownerNm(p.owner)) + '</b> · ' : '') + (p.kategori === 'non_kimper' ? 'Non-KIMPER · ' : '') + JENIS_P[p.jenis] + ' · ' + esc(p.karyawan?.perusahaan?.nama) + '</small></span>' +
       '<span class="mp-side"><span class="badge pst-' + p.status + '">' + PST[p.status] + '</span>' + (p.akses_kartu === 'RESTRICTED' ? '<span class="badge restr">RESTRICTED</span>' : '') + '<small>' + tgl(p.updated_at) + '</small></span></a>').join('') + '</div>'
       : '<div class="empty">Tidak ada pengajuan.</div>';
   }
@@ -477,12 +486,16 @@
     if (!canAjukan()) { v.innerHTML = '<div class="empty">Pengajuan dibuat oleh tim SHE atau PIC SHE kontraktor.</div>'; return; }
     if (isPic() && !picPer()) { v.innerHTML = '<div class="empty">Akun PIC Anda belum terhubung ke perusahaan. Hubungi SPV SHE.</div>'; return; }
     const jenis = params.get('jenis') || 'baru', kat0 = params.get('kat') === 'non_kimper' ? 'non_kimper' : 'kimper';
+    let own0 = params.get('own') || 'HM';
     let kr = null, lama = null;
     if (params.get('karyawan')) kr = await q(sb.from('karyawan').select('id,nik,nama,jabatan,perusahaan_id,golongan_darah,perusahaan:perusahaan_id(nama)').eq('id', params.get('karyawan')).single());
     if (params.get('lama')) [lama] = await q(sb.from('v_mine_permit').select('*').eq('id', params.get('lama')));
+    if (lama) own0 = lama.owner || 'HM';
     const unitAda = new Map((lama?.unit || []).map(u => [u.kode, u.akses]));
     v.innerHTML = '<div class="page-head"><div><a href="#/pengajuan" class="back">‹ Pengajuan</a><h1>Pengajuan Mine Permit</h1></div></div>' +
       '<form id="fbaru" class="form">' +
+      '<fieldset><legend>Owner (pemberi Mine Permit)</legend><div class="seg">' + ownerList().map(o => '<label><input type="radio" name="own" value="' + esc(o.kode) + '"' + (o.kode === own0 ? ' checked' : '') + (lama ? ' disabled' : '') + '><span>' + esc(o.nama) + '</span></label>').join('') + '</div>' +
+        (lama ? '<p class="muted small">Mengikuti owner kartu lama.</p>' : '<p class="muted small">Satu karyawan boleh punya Mine Permit dari masing-masing owner.</p>') + '</fieldset>' +
       '<fieldset><legend>Kategori Mine Permit</legend><div class="seg">' +
         '<label><input type="radio" name="kat" value="kimper"' + (kat0 === 'kimper' ? ' checked' : '') + '><span>KIMPER (mengoperasikan unit)</span></label>' +
         '<label><input type="radio" name="kat" value="non_kimper"' + (kat0 === 'non_kimper' ? ' checked' : '') + '><span>Non-KIMPER (tidak mengoperasikan unit)</span></label></div></fieldset>' +
@@ -534,7 +547,7 @@
         $$('#krhasil [data-k]').forEach(b => b.onclick = async () => {
           pilihKr = JSON.parse(b.dataset.k); $('#krpick').innerHTML = krChip(pilihKr); $('#krhasil').innerHTML = ''; cari.value = ''; $('#krbaru').open = false;
           // otomatis isi dari Mine Permit terakhir orang ini
-          const [last] = await q(sb.from('v_mine_permit').select('*').eq('karyawan_id', pilihKr.id).eq('kategori', $('#fbaru').kat.value).order('berlaku_sampai', { ascending: false }).limit(1));
+          const [last] = await q(sb.from('v_mine_permit').select('*').eq('karyawan_id', pilihKr.id).eq('kategori', $('#fbaru').kat.value).eq('owner', $('#fbaru').own.value).order('berlaku_sampai', { ascending: false }).limit(1));
           if (last) { lama = last; const f = $('#fbaru'); f.sim_jenis.value = last.sim_jenis || ''; f.sim_nomor.value = last.sim_nomor || ''; f.sim_berlaku.value = last.sim_berlaku || '';
             toast('Data SIM diisi dari Mine Permit terakhir ' + last.nomor); }
         });
@@ -557,7 +570,7 @@
         }
         const jn = f.jenis.value;
         const p = await q(sb.from('kimper_pengajuan').insert({ karyawan_id: kid, jenis: jn, kimper_lama_id: jn !== 'baru' && lama ? lama.id : null,
-          kategori: kat,
+          kategori: kat, owner: jn !== 'baru' && lama ? (lama.owner || 'HM') : (f.own.value || 'HM'),
           sim_jenis: kat === 'kimper' ? f.sim_jenis.value || null : null, sim_nomor: kat === 'kimper' ? f.sim_nomor.value.trim() || null : null, sim_berlaku: kat === 'kimper' ? f.sim_berlaku.value || null : null,
           akses_kartu: kat === 'kimper' ? f.akses.value : 'FULL', catatan: f.catatan.value || null, status: 'draft', dibuat_oleh: state.user.id }).select('id').single());
         if (units.length) await q(sb.from('kimper_pengajuan_unit').insert(units.map(u => ({ ...u, pengajuan_id: p.id }))));
@@ -595,7 +608,7 @@
     const bisaFoto = (isShe() && !final) || picBoleh;
     const idx = ALUR.indexOf(p.status);
     const nl = state.setting.kimper_nilai_lulus || {};
-    v.innerHTML = '<div class="page-head"><div><a href="#/pengajuan" class="back">‹ Pengajuan</a><h1>' + esc(k.nama) + '</h1><div class="muted">' + esc(p.nomor) + ' · ' + (nkP ? '<b>Non-KIMPER</b> · ' : '') + JENIS_P[p.jenis] + ' · ' + esc(k.perusahaan?.nama) + ' · NIK ' + esc(k.nik) + '</div></div>' +
+    v.innerHTML = '<div class="page-head"><div><a href="#/pengajuan" class="back">‹ Pengajuan</a><h1>' + esc(k.nama) + '</h1><div class="muted">' + esc(p.nomor) + ' · <b>' + esc(ownerNm(p.owner)) + '</b> · ' + (nkP ? '<b>Non-KIMPER</b> · ' : '') + JENIS_P[p.jenis] + ' · ' + esc(k.perusahaan?.nama) + ' · NIK ' + esc(k.nik) + '</div></div>' +
       '<span class="badge pst-' + p.status + '">' + PST[p.status] + '</span>' + (telat ? ' <span class="badge st-dicabut">TELAT PERPANJANG</span>' : '') + '</div>' +
       (p.status === 'ditolak' ? '<div class="note err">Ditolak: ' + esc(p.alasan_tolak) + '</div>' : '') +
       '<ol class="stepper">' + ALUR.map((s, i) => '<li class="' + (i < idx || p.status === 'disetujui' ? 'done' : i === idx ? 'now' : '') + '">' + PST[s] + '</li>').join('') + '</ol>' +
