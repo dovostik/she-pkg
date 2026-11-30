@@ -34,7 +34,10 @@
     const el = document.createElement('div'); el.className = 'toast ' + (kind || ''); el.textContent = msg; t.appendChild(el);
     setTimeout(() => el.remove(), kind === 'err' ? 6000 : 3000);
   }
-  const errMsg = e => (e && (e.message || e.error_description || e.details)) || String(e);
+  const ERR_RAMAH = [[/karyawan_nik_key/, 'NIK ini sudah terdaftar. Cari karyawan lewat kolom pencarian (nama/NIK), jangan tambah baru.'],
+    [/kimper_satu_aktif/, 'Karyawan ini sudah punya Mine Permit aktif untuk owner & kategori yang sama — ajukan perpanjangan/tambah unit dari kartunya.'],
+    [/duplicate key value/, 'Data yang sama sudah ada di sistem.']];
+  const errMsg = e => { const m = (e && (e.message || e.error_description || e.details)) || String(e); const r = ERR_RAMAH.find(([re]) => re.test(m)); return r ? r[1] : m; };
   async function q(promise) { const r = await promise; if (r.error) throw r.error; return r.data; }
   function busy(btn, on, label) { if (!btn) return; if (on) { btn.dataset.lbl = btn.textContent; btn.textContent = label || 'Memproses…'; btn.disabled = true; } else { btn.textContent = btn.dataset.lbl || btn.textContent; btn.disabled = false; } }
   function modal(html) {
@@ -564,6 +567,14 @@
         let kid = pilihKr?.id;
         if (!kid) {
           if (!f.nik.value.trim() || !f.nama.value.trim() || !f.perusahaan_id.value) throw new Error('Pilih karyawan, atau isi NIK, nama, dan perusahaan karyawan baru');
+          // NIK sudah terdaftar (mis. pernah diajukan & ditolak) → pakai data karyawan itu, jangan buat baru
+          const [ada] = await q(sb.from('karyawan').select('id,nik,nama,jabatan,perusahaan_id,perusahaan:perusahaan_id(nama)').eq('nik', f.nik.value.trim()).limit(1));
+          if (ada) {
+            if (isPic() && ada.perusahaan_id !== state.profile.perusahaan_id) throw new Error('NIK ' + ada.nik + ' sudah terdaftar di perusahaan lain. Hubungi tim SHE.');
+            pilihKr = ada; $('#krpick').innerHTML = krChip(ada); $('#krbaru').open = false;
+            busy(b, false);
+            return toast('NIK ' + ada.nik + ' sudah terdaftar atas ' + ada.nama + ' (' + (ada.perusahaan?.nama || '') + '). Karyawan ini sudah dipilih — periksa, lalu tekan Simpan pengajuan lagi.');
+          }
           const k = await q(sb.from('karyawan').insert({ nik: f.nik.value.trim(), nama: f.nama.value.trim().toUpperCase(), perusahaan_id: +f.perusahaan_id.value, jabatan: f.jabatan.value.trim().toUpperCase() || null,
             subkon: f.subkon.value.trim() || null, golongan_darah: f.gd.value || null, aktif: true }).select('id').single());
           kid = k.id;
