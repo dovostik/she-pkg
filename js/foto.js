@@ -92,38 +92,49 @@
       '</div></div></div>';
     document.body.appendChild(m);
     const cv = m.querySelector('canvas'), st = m.querySelector('.foto-status'), zoom = m.querySelector('[data-zoom]'), save = m.querySelector('[data-save]');
-    let bmp = null, p = null, bg = '#c00', status = 'manual', fileBlob = null;
-    const close = () => m.remove();
+    let bmp = null, p = null, bg = '#c00', status = 'manual', fileBlob = null, tertutup = false, digeser = false, jalan = 0;
+    const close = () => { tertutup = true; m.remove(); };
+    getDetector().catch(() => {});   // mulai unduh mesin deteksi wajah sejak editor dibuka
     m.querySelector('[data-x]').onclick = close;
     m.addEventListener('click', e => { if (e.target === m) close(); });
     const redraw = () => { if (bmp && p) { draw(cv, bmp, p, bg); zoom.value = p.zoom; } };
 
     async function setImage(src, initial) {
       st.textContent = 'Memuat foto…';
-      bmp = await loadBitmap(src); bg = bgColor(bmp);
-      if (initial && initial.zoom) { p = { ...initial }; status = k.foto_status || 'manual'; st.textContent = ''; redraw(); }
-      else await auto();
-      save.disabled = false;
+      try { bmp = await loadBitmap(src); } catch (e) { st.textContent = 'Foto tidak bisa dibuka — pilih foto lain (JPG/PNG).'; return; }
+      bg = bgColor(bmp); digeser = false;
+      if (initial && initial.zoom) { p = { ...initial }; status = k.foto_status || 'manual'; st.textContent = ''; redraw(); save.disabled = false; return; }
+      // tampilkan foto & aktifkan Simpan dulu, deteksi wajah menyusul di belakang
+      p = fullParams(bmp); status = 'manual'; redraw(); save.disabled = false;
+      auto();
     }
+    const batasWaktu = (pr, ms) => Promise.race([pr, new Promise(res => setTimeout(() => res({ ok: false, habis: true }), ms))]);
     async function auto() {
       if (!bmp) return;
-      st.textContent = 'Mencari wajah…';
-      const r = await detectParams(bmp);
+      const ke = ++jalan, tAuto = m.querySelector('[data-auto]');
+      tAuto.disabled = true;
+      st.textContent = 'Mencari wajah… (foto sudah bisa disimpan / diatur manual)';
+      let r;
+      try { r = await batasWaktu(detectParams(bmp), 15000); } catch (e) { r = { ok: false, alasan: 'Deteksi wajah gagal' }; }
+      if (tertutup || ke !== jalan) return;
+      tAuto.disabled = false;
+      if (digeser) { st.textContent = 'Posisi diatur manual.'; return; }   // jangan timpa hasil geser/zoom pengguna
+      if (r.habis) { st.textContent = 'Deteksi wajah terlalu lama (sinyal lemah). Atur manual dengan zoom & geser, lalu Simpan.'; status = 'manual'; return; }
       if (r.ok) { p = { zoom: r.zoom, x: r.x, y: r.y }; status = r.status;
         st.textContent = r.status === 'otomatis' ? 'Wajah ditemukan, foto diatur otomatis.' : r.status === 'kepala_terpotong' ? 'Kepala terpotong di foto asli — sebaiknya foto ulang.' : 'Foto kecil, hasil cetak bisa kurang tajam.'; }
       else { p = fullParams(bmp); status = 'wajah_tidak_terdeteksi'; st.textContent = r.alasan + ' — atur manual dengan zoom & geser.'; }
       redraw();
     }
     m.querySelector('input[type=file]').onchange = e => { const f = e.target.files[0]; if (f) { fileBlob = f; setImage(f); } };
-    m.querySelector('[data-auto]').onclick = auto;
+    m.querySelector('[data-auto]').onclick = () => { digeser = false; auto(); };
     zoom.oninput = () => { if (!p) return; const cx = p.x + p.zoom / 2, cyH = p.y * bmp.height + p.zoom * bmp.width * RATIO / 2;
-      p.zoom = +zoom.value; p.x = cx - p.zoom / 2; p.y = (cyH - p.zoom * bmp.width * RATIO / 2) / bmp.height; status = 'manual'; redraw(); };
+      p.zoom = +zoom.value; p.x = cx - p.zoom / 2; p.y = (cyH - p.zoom * bmp.width * RATIO / 2) / bmp.height; status = 'manual'; digeser = true; redraw(); };
     // geser dengan mouse / jari
     let drag = null;
     cv.addEventListener('pointerdown', e => { if (!p) return; drag = { x: e.clientX, y: e.clientY, p: { ...p } }; cv.setPointerCapture(e.pointerId); });
     cv.addEventListener('pointermove', e => { if (!drag) return; const r = cv.getBoundingClientRect();
       const fw = drag.p.zoom * bmp.width, k2 = r.width / fw;
-      p.x = drag.p.x - (e.clientX - drag.x) / k2 / bmp.width; p.y = drag.p.y - (e.clientY - drag.y) / k2 / bmp.height; status = 'manual'; redraw(); });
+      p.x = drag.p.x - (e.clientX - drag.x) / k2 / bmp.width; p.y = drag.p.y - (e.clientY - drag.y) / k2 / bmp.height; status = 'manual'; digeser = true; redraw(); });
     cv.addEventListener('pointerup', () => drag = null);
 
     save.onclick = async () => {
