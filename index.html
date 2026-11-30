@@ -29,6 +29,16 @@
 <script src="js/pasang.js"></script>
 <script src="js/push.js"></script>
 <script src="js/app.js"></script>
-<script>if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));</script>
+<script>
+if ('serviceWorker' in navigator) addEventListener('load', () => {
+  const adaLama = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
+  // versi baru terpasang → muat ulang sekali (kecuali sedang ujian; jawaban ujian tetap tersimpan)
+  let sudah = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!adaLama || sudah || /[?&]ujian=/.test(location.search)) return; sudah = true; location.reload();
+  });
+});
+</script>
 </body>
 </html>

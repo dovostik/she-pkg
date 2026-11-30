@@ -180,7 +180,8 @@
       '<p class="small center"><a href="#" id="kelupa">Lupa kata sandi?</a></p>' +
       '<div class="pub-btn"><a class="btn warn-btn block" href="?lapor=1">⚠ Lapor hazard tanpa akun</a><small class="muted">Cukup nama, jabatan & perusahaan</small>' +
       '<a class="btn ujian-btn block" href="?ujian=1">📝 Ujian teori Mine Permit</a><small class="muted">Untuk peserta — scan QR dari petugas SHE / PIC</small></div>' +
-      '<p class="small center">Belum punya akun? <a href="#" id="kedaftar">Daftar di sini</a></p>');
+      '<p class="small center">Belum punya akun? <a href="#" id="kedaftar">Daftar di sini</a></p>' +
+      '<p class="small center muted versi-app">Versi aplikasi ' + (window.SHE_CONFIG?.versi || '-') + '</p>');
     $('#kedaftar').onclick = e => { e.preventDefault(); viewDaftar(); };
     $('#kelupa').onclick = e => { e.preventDefault(); viewLupa($('#flogin').email.value.trim()); };
     $('#flogin').onsubmit = async e => {

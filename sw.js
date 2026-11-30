@@ -2,7 +2,7 @@
    - File aplikasi: ambil dari jaringan (maks 4 detik), bila gagal pakai salinan di HP.
    - Library CDN (versi tetap): pakai salinan di HP.
    - Data Supabase tidak disimpan di sini (diatur aplikasi sendiri). */
-const VERSI = 'she-pkg-v20';
+const VERSI = 'she-pkg-v21';
 const APP = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'css/card.css',
   'js/config.js', 'js/card.js', 'js/foto.js', 'js/scan.js', 'js/hazard.js', 'js/ujian.js', 'js/pasang.js', 'js/push.js', 'js/app.js',
   'img/hm.png', 'img/pkg-mark.svg', 'img/k3.png', 'img/ttd.png', 'img/icon-192.png', 'img/favicon-32.png', 'img/badge.png', 'img/icon-512.png', 'img/apple-touch-icon.png', 'img/rambu/1.jpg', 'img/rambu/2.jpg', 'img/rambu/3.jpg', 'img/rambu/4.jpg', 'img/rambu/5.jpg'];
@@ -12,7 +12,8 @@ const CDN = ['https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSI).then(async c => {
-    await c.addAll(APP);
+    // cache: 'reload' = lewati cache browser, supaya versi baru benar-benar berisi file terbaru
+    await c.addAll(APP.map(u => new Request(u, { cache: 'reload' })));
     await Promise.all(CDN.map(u => fetch(u, { mode: 'cors' }).then(r => r.ok && c.put(u, r)).catch(() => {})));
   }).then(() => self.skipWaiting()));
 });
@@ -29,10 +30,12 @@ self.addEventListener('fetch', e => {
     e.respondWith((async () => {
       const c = await caches.open(VERSI);
       const kunci = req.mode === 'navigate' ? 'index.html' : req;
+      // selalu tanya server (tanpa cache browser); bila lambat >4 dtk pakai salinan HP, tapi unduhan tetap dilanjutkan
+      // di belakang sehingga salinan HP ikut terbarui untuk pembukaan berikutnya
+      const net = fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }).then(res => { if (res.ok) c.put(kunci, res.clone()); return res; });
+      e.waitUntil(net.catch(() => {}));
       try {
-        const res = await denganBatas(fetch(req), 4000);
-        if (res.ok) c.put(kunci, res.clone());
-        return res;
+        return await denganBatas(net.then(r => r.clone()), 4000);
       } catch (err) {
         const ada = await c.match(kunci, { ignoreSearch: true });
         if (ada) return ada;
