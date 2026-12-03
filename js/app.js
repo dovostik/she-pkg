@@ -126,7 +126,7 @@
     nav.splice(0, 0, ['hazard', 'Hazard']);
     if (canApprove()) nav.push(['akun', 'Akun']);
     document.body.innerHTML =
-      '<header class="top no-print"><a class="brand" href="#/mp">' + LOGO + '<span><b>SHE PKG</b><small>PT Hamparan Mulya</small></span></a>' +
+      '<header class="top no-print"><a class="brand" href="#/mp">' + LOGO + '<span><b>SHE PKG</b><small>PT Hamparan Mulya · PT Hamparan Karunia</small></span></a>' +
       '<nav>' + nav.map(([h, t]) => '<a href="#/' + h + '" data-nav="' + h + '">' + t + '</a>').join('') + '</nav>' +
       '<div class="me"><button class="btn sm ghost bell" id="bell" title="Notifikasi" aria-label="Notifikasi">🔔<i id="nbadge"></i></button><span>' + esc(state.profile?.nama || state.user?.email) + '<small>' + esc(ROLE[role()] || 'Belum punya peran') + '</small></span><button class="btn sm ghost" id="sandi" title="Ganti kata sandi">Sandi</button><button class="btn sm ghost" id="keluar">Keluar</button></div></header>' +
       '<main id="view"></main>';
@@ -208,8 +208,8 @@
     document.body.innerHTML = loginWrap('<h3>Daftar akun baru</h3><p class="small muted">Setelah mendaftar, akun Anda diperiksa dan disetujui SPV SHE. SPV juga menentukan peran / jabatan Anda di aplikasi.</p>' +
       '<form id="fdaftar"><label class="lbl">Nama lengkap<input name="nama" required autocomplete="name"></label>' +
       '<label class="lbl">NIK karyawan <small class="muted">(bila ada)</small><input name="nik"></label>' +
-      '<label class="lbl">Perusahaan<input name="perusahaan" list="dlper" placeholder="mis. PT Hamparan Mulya, PT ABA" required></label>' +
-      '<datalist id="dlper"><option>PT Hamparan Mulya</option><option>PT ABA</option><option>PT CSMU</option><option>PT BAT</option></datalist>' +
+      '<label class="lbl">Perusahaan<input name="perusahaan" list="dlper" placeholder="mis. PT Hamparan Mulya, PT Hamparan Karunia, PT ABA" required></label>' +
+      '<datalist id="dlper"><option>PT Hamparan Mulya</option><option>PT Hamparan Karunia</option><option>PT ABA</option><option>PT CSMU</option><option>PT BAT</option></datalist>' +
       '<label class="lbl">Jabatan<input name="jabatan" placeholder="mis. Pengawas Pit, Staff SHE" required></label>' +
       '<label class="lbl">No. HP / WA<input name="hp" type="tel" inputmode="tel"></label>' +
       '<label class="lbl">Email<input type="email" name="email" required autocomplete="email"></label>' +
@@ -541,6 +541,11 @@
         : nk ? '<div class="note ok"><b>Mine Permit non-KIMPER:</b> untuk karyawan yang tidak mengoperasikan unit. Syarat: KTP & pas foto, lalu <b>ujian General Induksi</b> (scan QR, nilai minimal 70).</div>' : '';
     };
     $$('#fbaru input[name=jenis], #fbaru input[name=kat]').forEach(r => r.onchange = infoJenis); infoJenis();
+    // karyawan owner sendiri (PT HM / PT HK) → owner Mine Permit otomatis mengikuti perusahaannya
+    const ownDariPer = pid => { const kd = (state.perusahaan.find(x => x.id === +pid) || {}).kode; const fb = $('#fbaru');
+      if (!fb || !kd || !(state.owners || MPCard.OWN)[kd]) return; const r = $$('input[name=own]', fb).find(x => x.value === kd && !x.disabled); if (r) r.checked = true; };
+    const perSel = $('#fbaru select[name=perusahaan_id]'); if (perSel) perSel.addEventListener('change', () => ownDariPer(perSel.value));
+    if (kr) ownDariPer(kr.perusahaan_id);
     const cari = $('#krcari');
     if (cari) {
       let t; cari.oninput = () => { clearTimeout(t); t = setTimeout(async () => {
@@ -548,7 +553,7 @@
         const r = await q(sb.from('karyawan').select('id,nik,nama,jabatan,perusahaan_id,perusahaan:perusahaan_id(nama)').or('nama.ilike.%' + s + '%,nik.ilike.%' + s + '%').eq('aktif', true).match(isPic() ? { perusahaan_id: state.profile.perusahaan_id } : {}).limit(8));
         $('#krhasil').innerHTML = r.map(k => '<button type="button" data-k=\'' + esc(JSON.stringify(k)) + '\'>' + esc(k.nama) + ' <small>' + esc(k.nik) + ' · ' + esc(k.perusahaan?.nama) + '</small></button>').join('') || '<div class="muted small">Tidak ditemukan — tambah karyawan baru di bawah.</div>';
         $$('#krhasil [data-k]').forEach(b => b.onclick = async () => {
-          pilihKr = JSON.parse(b.dataset.k); $('#krpick').innerHTML = krChip(pilihKr); $('#krhasil').innerHTML = ''; cari.value = ''; $('#krbaru').open = false;
+          pilihKr = JSON.parse(b.dataset.k); $('#krpick').innerHTML = krChip(pilihKr); $('#krhasil').innerHTML = ''; cari.value = ''; $('#krbaru').open = false; ownDariPer(pilihKr.perusahaan_id);
           // otomatis isi dari Mine Permit terakhir orang ini
           const [last] = await q(sb.from('v_mine_permit').select('*').eq('karyawan_id', pilihKr.id).eq('kategori', $('#fbaru').kat.value).eq('owner', $('#fbaru').own.value).order('berlaku_sampai', { ascending: false }).limit(1));
           if (last) { lama = last; const f = $('#fbaru'); f.sim_jenis.value = last.sim_jenis || ''; f.sim_nomor.value = last.sim_nomor || ''; f.sim_berlaku.value = last.sim_berlaku || '';
@@ -571,7 +576,7 @@
           const [ada] = await q(sb.from('karyawan').select('id,nik,nama,jabatan,perusahaan_id,perusahaan:perusahaan_id(nama)').eq('nik', f.nik.value.trim()).limit(1));
           if (ada) {
             if (isPic() && ada.perusahaan_id !== state.profile.perusahaan_id) throw new Error('NIK ' + ada.nik + ' sudah terdaftar di perusahaan lain. Hubungi tim SHE.');
-            pilihKr = ada; $('#krpick').innerHTML = krChip(ada); $('#krbaru').open = false;
+            pilihKr = ada; $('#krpick').innerHTML = krChip(ada); $('#krbaru').open = false; ownDariPer(ada.perusahaan_id);
             busy(b, false);
             return toast('NIK ' + ada.nik + ' sudah terdaftar atas ' + ada.nama + ' (' + (ada.perusahaan?.nama || '') + '). Karyawan ini sudah dipilih — periksa, lalu tekan Simpan pengajuan lagi.');
           }
@@ -763,7 +768,7 @@
       $$('input[name=pa]', f).forEach(x => x.onchange = batasPA); batasPA();
       // tebak perusahaan dari isian pendaftar
       if (!f.per.value) { const a0 = data.find(x => x.id === id), tx = (a0?.perusahaan_teks || '').toUpperCase();
-        const g = state.perusahaan.find(x => x.kode && x.kode !== 'HM' && new RegExp('\\b' + x.kode + '\\b').test(tx)); if (g) f.per.value = g.id; }
+        const g = state.perusahaan.find(x => x.kode && !['HM', 'HK'].includes(x.kode) && new RegExp('\\b' + x.kode + '\\b').test(tx)); if (g) f.per.value = g.id; }
       let t; f.kcari.oninput = () => { f.kid.value = ''; clearTimeout(t); t = setTimeout(async () => {
         const s2 = f.kcari.value.replace(/[%,()]/g, ' ').trim(); const sug = $('.ksug', box); if (s2.length < 2) { sug.innerHTML = ''; return; }
         const r = await q(sb.from('karyawan').select('id,nik,nama,jabatan,perusahaan:perusahaan_id(nama)').or('nama.ilike.%' + s2 + '%,nik.ilike.%' + s2 + '%').limit(6));

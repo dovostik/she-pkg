@@ -156,11 +156,11 @@
     let areas = []; try { areas = await A().q(A().sb.from('area').select('id,nama,urut').eq('aktif', true).order('urut', { nullsFirst: false }).order('nama')); ls.set(KEY_AREA, areas); } catch (e) { areas = ls.get(KEY_AREA, []); }
     const idt = ls.get(KEY_ID, {}); let g = null, gErr = null; const foto = [];
     document.body.innerHTML = '<div class="publik"><header class="pub-head">' + '<img class="pub-logo" src="img/pkg-mark.svg" alt=""><b>SHE PKG</b> · Lapor hazard</header><main class="pub-main">' +
-      '<p class="small muted">Untuk karyawan & kontraktor tanpa akun. Laporan langsung masuk ke tim SHE PT Hamparan Mulya.</p>' +
+      '<p class="small muted">Untuk karyawan & kontraktor tanpa akun. Laporan langsung masuk ke tim SHE Padang Karunia Group (PT HM & PT HK).</p>' +
       '<form id="fpub" class="form">' +
       '<fieldset><legend>Identitas pelapor</legend><label class="lbl">Nama lengkap<input name="nama" required minlength="3" autocomplete="name" value="' + esc(idt.nama || '') + '"></label>' +
         '<label class="lbl">Jabatan<input name="jabatan" required value="' + esc(idt.jabatan || '') + '" placeholder="mis. Operator DT, Helper"></label>' +
-        '<label class="lbl">Perusahaan<input name="perusahaan" required list="dlpp" value="' + esc(idt.perusahaan || '') + '"></label><datalist id="dlpp"><option>PT Hamparan Mulya</option><option>PT ABA</option><option>PT CSMU</option><option>PT BAT</option></datalist></fieldset>' +
+        '<label class="lbl">Perusahaan<input name="perusahaan" required list="dlpp" value="' + esc(idt.perusahaan || '') + '"></label><datalist id="dlpp"><option>PT Hamparan Mulya</option><option>PT Hamparan Karunia</option><option>PT ABA</option><option>PT CSMU</option><option>PT BAT</option></datalist></fieldset>' +
       '<fieldset><legend>Lokasi temuan (terkunci otomatis)</legend><div id="gps"></div><label class="lbl">Area / PIC area<select name="area" required><option value="">— pilih —</option>' +
         areas.map(a => '<option value="' + a.id + '">' + esc(a.nama) + '</option>').join('') + '</select></label><label class="lbl">Detail lokasi<input name="lokasi" placeholder="mis. KM 12 hauling"></label></fieldset>' +
       '<fieldset><legend>Temuan</legend><div class="seg"><label><input type="radio" name="kat" value="KTA" checked><span>Kondisi tidak aman</span></label><label><input type="radio" name="kat" value="TTA"><span>Tindakan tidak aman</span></label></div>' +
