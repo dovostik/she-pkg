@@ -56,11 +56,11 @@
     if (!i.siap) return pesan('Ujian belum dibuka: kunci jawaban belum dikonfirmasi tim SHE. Hubungi petugas SHE.', 'warn');
     if (i.lulus) return pesan('<b>' + esc(p.nama) + '</b> sudah lulus ujian teori. Hasil ada di permohonan.', 'ok');
     if (i.menunggu) return pesan('Ujian <b>' + esc(p.nama) + '</b> sudah dikerjakan dan sedang dinilai tim SHE. Hasilnya muncul di permohonan.', 'warn');
-    if (!i.berjalan && i.percobaan >= i.maks) return pesan('Kesempatan ujian <b>' + esc(p.nama) + '</b> sudah habis (' + i.maks + ' kali). Hubungi tim SHE.');
+    if (!i.berjalan && i.maks && i.percobaan >= i.maks) return pesan('Kesempatan ujian <b>' + esc(p.nama) + '</b> sudah habis (' + i.maks + ' kali). Hubungi tim SHE.');
     kerangka('<div class="box"><h3>Peserta ujian</h3><dl><dt>Nama</dt><dd><b class="big">' + esc(p.nama) + '</b></dd><dt>NIK</dt><dd>' + esc(p.nik || '-') + '</dd>' +
       '<dt>Perusahaan</dt><dd>' + esc(p.perusahaan || '-') + '</dd><dt>Jabatan</dt><dd>' + esc(p.jabatan || '-') + '</dd><dt>Unit</dt><dd>' + esc((i.unit || []).join(', ') || '-') + '</dd>' +
       '<dt>Permohonan</dt><dd>' + esc(i.nomor) + '</dd></dl></div>' +
-      '<div class="note">' + (i.berjalan ? '<b>Ujian sedang berjalan</b> — lanjutkan di HP ini.' : 'Percobaan ke-<b>' + (i.percobaan + 1) + '</b> dari ' + i.maks + '. Waktu <b>' + i.durasi + ' menit</b> mulai berjalan saat Anda menekan <b>Mulai ujian</b>.') +
+      '<div class="note">' + (i.berjalan ? '<b>Ujian sedang berjalan</b> — lanjutkan di HP ini.' : 'Percobaan ke-<b>' + (i.percobaan + 1) + '</b>' + (i.maks ? ' dari ' + i.maks : '') + '. Waktu <b>' + i.durasi + ' menit</b> mulai berjalan saat Anda menekan <b>Mulai ujian</b>.') +
       '<br>' + (i.kategori === 'non_kimper' ? '<b>Ujian General Induksi</b> (Mine Permit non-KIMPER). ' : '') + 'Soal pilihan ganda A–D. Jawaban tersimpan otomatis. Kerjakan sendiri, tanpa bantuan orang lain.</div>' +
       '<label class="cek"><input type="checkbox" id="saya"> Saya adalah <b>' + esc(p.nama) + '</b> dan akan mengerjakan ujian ini sendiri.</label>' +
       '<div class="actions"><button class="btn primary" id="mulai" disabled>' + (i.berjalan ? 'Lanjutkan ujian' : 'Mulai ujian') + '</button><a class="btn ghost" href="./">Bukan saya</a></div>');
@@ -81,7 +81,7 @@
     const kocok = arr => { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(acak() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
     const daftar = kocok(r.soal);
     kerangka('<div class="ujian-bar"><span id="sisa">--:--</span><span id="terisi"></span><span id="simpan" class="small"></span></div>' +
-      '<p class="small muted">' + esc(r.peserta?.nama) + ' · ' + esc(r.nomor) + ' · percobaan ' + r.percobaan + '/' + r.maks + ' · ' + daftar.length + ' soal, pilih satu jawaban yang paling benar</p>' +
+      '<p class="small muted">' + esc(r.peserta?.nama) + ' · ' + esc(r.nomor) + ' · percobaan ke-' + r.percobaan + (r.maks ? '/' + r.maks : '') + ' · ' + daftar.length + ' soal, pilih satu jawaban yang paling benar</p>' +
       daftar.map((s, i) => '<div class="soal" data-id="' + s.id + '"><p><b>' + (i + 1) + '.</b> ' + esc(s.teks) + '</p>' +
         (s.gambar ? '<img class="rambu" src="' + esc(s.gambar) + '" alt="rambu">' : '') +
         ((s.pilihan || []).length ? kocok(s.pilihan).map((o, j) => '<label class="opsi"><input type="radio" name="s' + s.id + '" value="' + o.k + '"' + (jawab[s.id] === o.k ? ' checked' : '') + '><span><b>' + 'ABCD'[j] + '.</b> ' + esc(o.t) + '</span></label>').join('')
@@ -115,7 +115,7 @@
         $('.loading').textContent = 'Menunggu sinyal untuk mengirim jawaban… (jangan tutup halaman)'; await new Promise(x => setTimeout(x, 5000)); } }
     try { localStorage.removeItem('ujian_' + r.sesi); } catch (e) { }
     mengirim = false;
-    const ul = h.boleh_ulang ? '<div class="note warn">Nilai belum mencapai ' + h.minimal + '. Anda boleh <b>mengulang 1 kali</b> sekarang atau nanti dengan QR yang sama.</div><div class="actions"><a class="btn primary" href="./?ujian=' + token + '">Ulangi ujian</a></div>' : '';
+    const ul = h.boleh_ulang ? '<div class="note warn">Nilai belum mencapai ' + h.minimal + '. Anda boleh <b>mengulang</b>' + (h.maks ? ' (sisa ' + (h.maks - h.percobaan) + ' kali)' : ' sampai lulus') + ' — sekarang atau nanti dengan QR yang sama.</div><div class="actions"><a class="btn primary" href="./?ujian=' + token + '">Ulangi ujian</a></div>' : '';
     if (h.status === 'menunggu_nilai_rambu')
       kerangka('<div class="note ok"><b>Jawaban terkirim.</b><br>Pilihan ganda: <b>' + h.benar_pg + ' dari ' + h.jumlah_pg + '</b> benar.<br>' + h.jumlah_rambu + ' soal rambu sedang dinilai tim SHE. Nilai akhir muncul di permohonan Mine Permit.</div><div class="actions"><a class="btn ghost" href="./">Selesai</a></div>');
     else
@@ -166,7 +166,7 @@
     const kartuSoal = (s, label) => '<div class="box soal-bank" data-id="' + s.id + '"><p><b>' + label + '.</b> ' + esc(s.teks) + '</p>' + (s.gambar ? '<img class="rambu" src="' + esc(s.gambar) + '" alt="">' : '') +
       ((s.pilihan || []).length ? s.pilihan.map(o => '<label class="opsi' + (s.kunci === o.k ? ' kunci' : '') + '"><input type="radio" name="k' + s.id + '" value="' + o.k + '"' + (s.kunci === o.k ? ' checked' : '') + '><span><b>' + o.k + '.</b> ' + esc(o.t) + '</span></label>').join('')
         : '<label class="lbl">Jawaban acuan (dinilai SHE)<input name="acuan" value="' + esc(s.kunci || '') + '"></label>') + '</div>';
-    v.innerHTML = '<div class="page-head"><div><a href="#/pengajuan" class="back">‹ Pengajuan</a><h1>Bank soal — ' + (bank === 'non_kimper' ? 'Non-KIMPER (General Induksi)' : 'KIMPER') + '</h1><div class="muted">' + aktif.length + ' soal (' + pg.length + ' umum + ' + rb.length + ' rambu) · pilihan a–d · urutan soal & pilihan diacak per peserta · ' + (S.ujian_durasi_menit || 30) + ' menit · maks ' + (S.ujian_maks_percobaan || 2) + ' percobaan · lulus ≥ ' + ((S.kimper_nilai_lulus || {}).teori ?? 70) + '</div></div></div>' +
+    v.innerHTML = '<div class="page-head"><div><a href="#/pengajuan" class="back">‹ Pengajuan</a><h1>Bank soal — ' + (bank === 'non_kimper' ? 'Non-KIMPER (General Induksi)' : 'KIMPER') + '</h1><div class="muted">' + aktif.length + ' soal (' + pg.length + ' umum + ' + rb.length + ' rambu) · pilihan a–d · urutan soal & pilihan diacak per peserta · ' + (S.ujian_durasi_menit || 30) + ' menit · ' + (+S.ujian_maks_percobaan > 0 ? 'maks ' + S.ujian_maks_percobaan + ' percobaan' : 'ujian ulang tanpa batas sampai lulus') + ' · lulus ≥ ' + ((S.kimper_nilai_lulus || {}).teori ?? 70) + '</div></div></div>' +
       '<div class="seg bank-tab"><a class="btn sm' + (bank === 'kimper' ? ' primary' : '') + '" href="#/ujian">Soal KIMPER</a><a class="btn sm' + (bank === 'non_kimper' ? ' primary' : '') + '" href="#/ujian?bank=non_kimper">Soal Non-KIMPER (General Induksi)</a></div>' +
       '<div class="note ' + (siap ? 'ok' : 'warn') + '">' + (siap ? '<b>Ujian DIBUKA.</b> Peserta dengan QR permohonan bisa mengerjakan ujian.' : '<b>Ujian DITUTUP.</b> ' + (tanpa ? tanpa + ' soal belum punya kunci jawaban.' : 'Semua kunci sudah diisi — periksa lalu tekan Konfirmasi.')) +
       ' <button class="btn sm ' + (siap ? 'danger' : 'primary') + '" id="siap"' + (!siap && tanpa ? ' disabled' : '') + '>' + (siap ? 'Tutup ujian' : 'Konfirmasi kunci & buka ujian') + '</button></div>' +

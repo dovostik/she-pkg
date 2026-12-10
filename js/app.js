@@ -121,6 +121,7 @@
   }
   function shell() {
     const nav = [['mp', 'Mine Permit'], ['pengajuan', 'Pengajuan']];
+    if (isShe()) nav.push(['cetak-antrean', 'Antrean cetak <i class="nbadge" id="antreN"></i>']);
     if (canScan()) nav.push(['scan', 'Scan']);
     nav.push(['pelanggaran', 'Pelanggaran']);
     nav.splice(0, 0, ['hazard', 'Hazard']);
@@ -130,7 +131,7 @@
       '<nav>' + nav.map(([h, t]) => '<a href="#/' + h + '" data-nav="' + h + '">' + t + '</a>').join('') + '</nav>' +
       '<div class="me"><button class="btn sm ghost bell" id="bell" title="Notifikasi" aria-label="Notifikasi">🔔<i id="nbadge"></i></button><span>' + esc(state.profile?.nama || state.user?.email) + '<small>' + esc(ROLE[role()] || 'Belum punya peran') + '</small></span><button class="btn sm ghost" id="sandi" title="Ganti kata sandi">Sandi</button><button class="btn sm ghost" id="keluar">Keluar</button></div></header>' +
       '<main id="view"></main>';
-    $('#bell').onclick = bukaNotif; hitungNotif();
+    $('#bell').onclick = bukaNotif; hitungNotif(); hitungAntrean();
     if (window.Push) Push.saatMasuk();
     if (window.Pasang) Pasang.render();
     $('#keluar').onclick = async () => { if (window.Push) await Push.lepas(); await sb.auth.signOut(); location.hash = ''; location.reload(); };
@@ -165,6 +166,7 @@
       if (!parts[0] || parts[0] === 'mp') return await (parts[1] ? viewMPDetail(v, parts[1]) : viewMP(v, params));
       if (parts[0] === 'pengajuan') return await (parts[1] === 'baru' ? viewPengajuanBaru(v, params) : parts[1] ? viewPengajuan(v, parts[1]) : viewPengajuanList(v, params));
       if (parts[0] === 'cetak') return await viewCetak(v, params);
+      if (parts[0] === 'cetak-antrean') return await viewAntrean(v, params);
       if (parts[0] === 'scan') return await Scan.view(v);
       if (parts[0] === 'pelanggaran') return await viewPelanggaran(v, params);
       if (parts[0] === 'hazard') return await Hazard.view(v, parts, params);
@@ -345,10 +347,11 @@
     const n = state.pilih.size;
     const tdk = new URLSearchParams(location.hash.split('?')[1] || '').get('st') === 'tidakaktif';
     b.innerHTML = n ? '<span><b>' + n + '</b> Mine Permit dipilih' + (tdk ? '' : ' (' + Math.ceil(n / KARTU_PER_A4) + ' lembar A4)') + '</span>' +
-      (tdk ? '<button class="btn primary sm" id="aktifkanpilih">Aktifkan kembali terpilih</button>' : '<a class="btn primary sm" href="#/cetak">Cetak terpilih</a><button class="btn sm danger" id="nonaktifpilih">Nonaktifkan terpilih</button>') +
+      (tdk ? '<button class="btn primary sm" id="aktifkanpilih">Aktifkan kembali terpilih</button>' : '<a class="btn primary sm" href="#/cetak">Cetak terpilih</a><button class="btn sm" id="pindahpilih">Pindah owner</button><button class="btn sm danger" id="nonaktifpilih">Nonaktifkan terpilih</button>') +
       '<button class="btn sm ghost" id="kosong">Kosongkan</button>' : '';
     if (!n) return;
     $('#kosong').onclick = () => { state.pilih.clear(); simpanPilih(); renderPilih(); $$('.pick').forEach(c => c.checked = false); };
+    if ($('#pindahpilih')) $('#pindahpilih').onclick = () => pindahOwner([...state.pilih], n + ' Mine Permit terpilih', null, () => { state.pilih.clear(); simpanPilih(); });
     const ubahAktif = async (nonaktif, btn) => {
       const alasan = nonaktif ? prompt('Alasan menonaktifkan ' + n + ' Mine Permit (mis. karyawan keluar / pindah site):') : 'Diaktifkan kembali';
       if (!alasan || !alasan.trim()) return nonaktif && alasan !== null ? toast('Alasan wajib diisi', 'err') : null;
@@ -372,6 +375,7 @@
       q(sb.from('kimper_accident').select('tgl,tingkat,warna,dilubangi,keterangan').eq('kimper_id', id).order('tgl')),
       q(sb.from('pelanggaran').select('id,nomor,tgl,lokasi,unit_no,tindakan,keterangan,pelanggaran_jenis(nama)').eq('kimper_id', id).order('tgl', { ascending: false }))
     ]);
+    try { (await q(sb.from('kimper_pindah_owner').select('dari,ke,nomor_lama,nomor_baru,alasan,at').eq('kimper_id', id))).forEach(r => log.push({ at: r.at, keterangan: 'Pindah owner ' + ownerNm(r.dari) + ' → ' + ownerNm(r.ke) + ': ' + r.nomor_lama + ' → ' + r.nomor_baru + (r.alasan ? ' (' + r.alasan + ')' : '') })); } catch (e) { /* abaikan */ }
     try { (await q(sb.from('kimper_nonaktif_riwayat').select('nonaktif,alasan,at').eq('kimper_id', id))).forEach(r => log.push({ at: r.at, keterangan: (r.nonaktif ? 'Dinonaktifkan: ' : '') + (r.alasan || '') }));
       log.sort((a, b) => b.at.localeCompare(a.at)); } catch (e) { }
     const url = await fotoUrl(c.foto_path);
@@ -385,12 +389,11 @@
       (() => { const st = c.status_asli || c.status; if (!['aktif', 'kadaluarsa'].includes(st)) return '';
         const sisa = Math.round((new Date(c.berlaku_sampai + 'T00:00:00') - new Date(new Date().toDateString())) / 864e5);
         if (st === 'aktif' && sisa > 30) return '';
-        const tg = +(state.setting.kimper_tenggang_perpanjangan_hari ?? 30), lewatTg = -sisa > tg;
         return '<div class="note ' + (sisa < 0 ? 'err' : 'warn') + '"><b>' + (sisa < 0 ? 'Masa berlaku sudah habis ' + (-sisa) + ' hari' : sisa === 0 ? 'Masa berlaku habis HARI INI' : 'Masa berlaku habis ' + sisa + ' hari lagi') + '.</b> ' +
-          (lewatTg ? 'Lewat masa tenggang ' + tg + ' hari — perpanjangan wajib <b>syarat lengkap seperti baru</b> (ID kartu tetap, tercatat telat perpanjang).'
-            : 'Perpanjangan cukup <b>ujian teori</b> (tanpa dokumen)' + (sisa < 0 ? ' — sisa tenggang ' + (tg + sisa) + ' hari.' : ' — ajukan sebelum masa berlaku habis.')) +
+          'Perpanjangan cukup <b>ujian teori</b> (tanpa dokumen)' + (sisa < 0 ? ' — unit tidak boleh dioperasikan sampai diperpanjang.' : ' — ajukan sebelum masa berlaku habis.') +
           (!isShe() && canAjukan() ? ' <a class="btn sm primary" href="#/pengajuan/baru?karyawan=' + c.karyawan_id + '&jenis=perpanjangan&lama=' + c.id + '&kat=' + (c.kategori || 'kimper') + '">Ajukan perpanjangan</a>' : '') + '</div>'; })() +
-      (isShe() ? '<div class="actions"><button class="btn primary" id="cetak1">Cetak</button><button class="btn" id="foto">Atur foto</button>' +
+      (isShe() ? '<div class="actions"><button class="btn primary" id="cetak1">Cetak</button><button class="btn" id="antre1">' + (c.antre_cetak ? 'Keluarkan dari antrean cetak' : '+ Antrean cetak') + '</button><button class="btn" id="foto">Atur foto</button>' +
+        (['diganti', 'dicabut'].includes(c.status_asli || c.status) ? '' : '<button class="btn" id="pindah1">Pindah owner</button>') +
         (c.status === 'nonaktif' ? '<button class="btn" id="aktifkan1">Aktifkan kembali</button>' : '<button class="btn danger" id="nonaktif1">Nonaktifkan</button>') +
         (['aktif', 'kadaluarsa'].includes(c.status_asli || c.status) ? '<a class="btn" href="#/pengajuan/baru?karyawan=' + c.karyawan_id + '&jenis=perpanjangan&lama=' + c.id + '&kat=' + (c.kategori || 'kimper') + '">Perpanjang</a>' + (c.kategori === 'non_kimper' ? '' : '<a class="btn" href="#/pengajuan/baru?karyawan=' + c.karyawan_id + '&jenis=tambah_unit&lama=' + c.id + '">Tambah unit</a>') : '') +
         '</div>' : '') + '</section>' +
@@ -414,6 +417,8 @@
     fitPreview();
     if (!isShe()) return;
     $('#cetak1').onclick = () => { location.hash = '#/cetak?ids=' + c.id; };
+    $('#antre1').onclick = async e => { busy(e.target, true); try { await q(sb.rpc('atur_antrean_cetak', { p_ids: [c.id], p_masuk: !c.antre_cetak })); toast(c.antre_cetak ? 'Dikeluarkan dari antrean cetak' : 'Masuk antrean cetak'); hitungAntrean(); route(); } catch (er) { toast(errMsg(er), 'err'); busy(e.target, false); } };
+    if ($('#pindah1')) $('#pindah1').onclick = () => pindahOwner([c.id], c.nama + ' — ' + c.nomor, c.owner);
     const satu = async (nonaktif, btn) => {
       const alasan = nonaktif ? prompt('Alasan menonaktifkan Mine Permit ' + c.nama + ' (mis. karyawan keluar / pindah site):') : 'Diaktifkan kembali';
       if (alasan === null) return; if (!alasan.trim()) return toast('Alasan wajib diisi', 'err');
@@ -444,9 +449,66 @@
   }
   window.addEventListener('resize', fitPreview);
 
+  /* ---------- antrean cetak: kartu baru terbit / diperpanjang / pindah owner ---------- */
+  async function hitungAntrean() {
+    const el = $('#antreN'); if (!el || !isShe()) return;
+    try { const { count } = await sb.from('kimper').select('id', { count: 'exact', head: true }).eq('antre_cetak', true); el.textContent = count || ''; } catch (e) { /* offline */ }
+  }
+  async function viewAntrean(v, params) {
+    if (!isShe()) { v.innerHTML = '<div class="empty">Khusus tim SHE.</div>'; return; }
+    const own = params.get('own') || '';
+    let qy = sb.from('v_mine_permit').select('id,nomor,status,berlaku_sampai,kategori,owner,nama,nik,jabatan,perusahaan,foto_path,antre_cetak_alasan,antre_cetak_sejak,cetak_ke').eq('antre_cetak', true).order('antre_cetak_sejak', { ascending: true }).limit(500);
+    if (own) qy = qy.eq('owner', own);
+    const rows = await q(qy);
+    const urls = await fotoUrls(rows.map(r => r.foto_path));
+    v.innerHTML = '<div class="page-head"><div><h1>Antrean cetak</h1><div class="muted">Mine Permit yang baru terbit, diperpanjang, atau pindah owner dan belum dicetak. Setelah dicetak &amp; ditandai, otomatis keluar dari antrean.</div></div>' +
+      '<div class="actions"><select id="aown"><option value="">Semua owner</option>' + ownerList().map(o => '<option value="' + esc(o.kode) + '"' + (o.kode === own ? ' selected' : '') + '>' + esc(o.singkat) + '</option>').join('') + '</select></div></div>' +
+      (rows.length ? '<div class="list-head"><label class="cek"><input type="checkbox" id="semua" checked> Pilih semua (' + rows.length + ')</label><span class="muted small" id="ainfo"></span></div>' +
+        '<div class="mp-list">' + rows.map(r => '<div class="mp-row"><input type="checkbox" class="pick apick" value="' + r.id + '" checked aria-label="Pilih ' + esc(r.nama) + '">' +
+          '<a class="mp-link" href="#/mp/' + r.id + '"><span class="mp-foto">' + (urls[r.foto_path] ? '<img src="' + esc(urls[r.foto_path]) + '" alt="" loading="lazy">' : '') + '</span>' +
+          '<span class="mp-main"><b>' + esc(r.nama) + '</b><small>' + esc(r.nomor) + ' · ' + esc(r.perusahaan || '') + (r.kategori === 'non_kimper' ? ' · Non-KIMPER' : '') + '</small>' +
+          '<small class="muted">' + esc(r.antre_cetak_alasan || '') + ' · ' + tgl(r.antre_cetak_sejak) + (r.cetak_ke ? ' · cetak ulang' : '') + (r.status !== 'aktif' ? ' · status ' + esc(r.status) : '') + '</small></span>' +
+          '<span class="mp-side">' + ownBadge(r.owner) + '</span></a></div>').join('') + '</div>' +
+        '<div class="printbar antre-bar"><span id="ainfo2"></span><button class="btn primary" id="acetak">Cetak terpilih</button><button class="btn" id="akeluar">Keluarkan dari antrean</button></div>'
+        : '<div class="empty">Antrean cetak kosong. Kartu yang baru terbit, diperpanjang, atau pindah owner otomatis muncul di sini.</div>');
+    $('#aown').onchange = e => { location.hash = '#/cetak-antrean' + (e.target.value ? '?own=' + e.target.value : ''); };
+    if (!rows.length) return;
+    const terpilih = () => $$('.apick').filter(c => c.checked).map(c => c.value);
+    const info = () => { const n = terpilih().length, t = n + ' dipilih · ' + Math.ceil(n / KARTU_PER_A4) + ' lembar A4';
+      $('#ainfo').textContent = t; $('#ainfo2').textContent = t; $('#semua').checked = n === rows.length; $('#acetak').disabled = $('#akeluar').disabled = !n; };
+    $$('.apick').forEach(c => c.onchange = info); info();
+    $('#semua').onchange = e => { $$('.apick').forEach(c => c.checked = e.target.checked); info(); };
+    $('#acetak').onclick = () => { simpanLokal('antre_pilih', terpilih()); location.hash = '#/cetak?dari=antrean'; };
+    $('#akeluar').onclick = async e => {
+      const ids = terpilih(); if (!confirm('Keluarkan ' + ids.length + ' Mine Permit dari antrean cetak tanpa mencetak?')) return;
+      busy(e.target, true); try { await q(sb.rpc('atur_antrean_cetak', { p_ids: ids, p_masuk: false })); toast('Dikeluarkan dari antrean'); hitungAntrean(); route(); } catch (er) { toast(errMsg(er), 'err'); busy(e.target, false); }
+    };
+  }
+
+  /* ---------- pindah owner (PT HM <-> PT HK) ---------- */
+  function pindahOwner(ids, judul, dariOwner, sesudah) {
+    const pilihan = ownerList().filter(o => o.kode !== dariOwner);
+    const m = modal('<div class="modal-head"><b>Pindah owner Mine Permit</b><button class="icon-btn" data-x aria-label="Tutup">✕</button></div>' +
+      '<form id="fpindah"><p>' + esc(judul) + '</p>' +
+      '<fieldset><legend>Pindah ke</legend><div class="seg">' + pilihan.map((o, i) => '<label><input type="radio" name="ke" value="' + esc(o.kode) + '"' + (i ? '' : ' checked') + '><span>' + esc(o.nama) + '</span></label>').join('') + '</div></fieldset>' +
+      '<label class="lbl">Alasan (opsional)<input name="alasan" placeholder="mis. karyawan pindah ke proyek PT HK"></label>' +
+      '<div class="note">ID &amp; QR kartu tetap. Nomor kartu diganti sesuai format owner tujuan (nomor lama tetap bisa dicari), logo/KTT/tanda tangan ikut owner baru, dan kartu aktif otomatis masuk <b>Antrean cetak</b>.</div>' +
+      '<div class="actions"><button class="btn primary">Pindahkan</button><button type="button" class="btn ghost" data-x>Batal</button></div></form>');
+    $('#fpindah', m).onsubmit = async e => {
+      e.preventDefault(); const f = e.target, b = $('button.primary', f); busy(b, true);
+      try {
+        const r = await q(sb.rpc('pindah_owner_mine_permit', { p_ids: ids, p_owner: f.ke.value, p_alasan: f.alasan.value.trim() || null }));
+        m.remove(); if (sesudah) sesudah();
+        const lw = r.dilewati || [];
+        toast(r.dipindah + ' Mine Permit dipindah ke ' + ownerNm(f.ke.value) + (lw.length ? '. Dilewati: ' + lw.join('; ') : ''), lw.length && !r.dipindah ? 'err' : undefined);
+        hitungAntrean(); route();
+      } catch (er) { toast(errMsg(er), 'err'); busy(b, false); }
+    };
+  }
+
   /* ---------- cetak A4 ---------- */
   async function viewCetak(v, params) {
-    const ids = params.get('ids') ? params.get('ids').split(',') : [...state.pilih];
+    const ids = params.get('ids') ? params.get('ids').split(',') : params.get('dari') === 'antrean' ? (bacaLokal('antre_pilih') || []) : [...state.pilih];
     if (!ids.length) { v.innerHTML = '<div class="empty">Belum ada Mine Permit yang dipilih. Centang di daftar Mine Permit.</div>'; return; }
     const rows = [];
     for (let i = 0; i < ids.length; i += 100) rows.push(...await q(sb.from('v_mine_permit').select('*').in('id', ids.slice(i, i + 100))));
@@ -454,18 +516,18 @@
     const urls = await fotoUrls(rows.map(r => r.foto_path));
     const noFoto = rows.filter(r => !urls[r.foto_path]);
     const sheets = []; for (let i = 0; i < rows.length; i += KARTU_PER_A4) sheets.push(rows.slice(i, i + KARTU_PER_A4));
-    v.innerHTML = '<div class="page-head no-print"><div><a href="#/mp" class="back">‹ Mine Permit</a><h1>Cetak Mine Permit</h1><div class="muted">' + rows.length + ' kartu · ' + sheets.length + ' lembar A4 tegak (portrait)</div></div>' +
+    v.innerHTML = '<div class="page-head no-print"><div>' + (params.get('dari') === 'antrean' ? '<a href="#/cetak-antrean" class="back">‹ Antrean cetak</a>' : '<a href="#/mp" class="back">‹ Mine Permit</a>') + '<h1>Cetak Mine Permit</h1><div class="muted">' + rows.length + ' kartu · ' + sheets.length + ' lembar A4 tegak (portrait)</div></div>' +
       '<div class="actions"><button class="btn primary" id="print">Cetak / simpan PDF</button></div></div>' +
       '<div class="note no-print">Di jendela cetak pilih <b>kertas A4, orientasi tegak (portrait), skala 100% (jangan "Fit to page"), margin: None</b>, dan centang <b>Background graphics</b>. Tiap kartu dicetak 10 × 8 cm, lipat di garis putus-putus → kartu 5 × 8 cm (depan kiri, belakang kanan).</div>' +
       (noFoto.length ? '<div class="note warn no-print">' + noFoto.length + ' kartu belum punya foto: ' + esc(noFoto.map(r => r.nama).join(', ')) + '</div>' : '') +
       '<div class="print-area">' + sheets.map((s, i) => '<div class="sheet-lbl no-print">Lembar ' + (i + 1) + ' dari ' + sheets.length + '</div><div class="mp-sheet">' + s.map(c => '<div class="cell">' + MPCard.renderCard(c, kartuOpt(c, { foto: urls[c.foto_path] })) +
-        (params.get('ids') ? '' : '<button class="btn sm danger buang no-print" data-buang="' + c.id + '" title="Keluarkan dari cetakan">×</button>') + '</div>').join('') + '</div>').join('') + '</div>';
+        (params.get('ids') || params.get('dari') ? '' : '<button class="btn sm danger buang no-print" data-buang="' + c.id + '" title="Keluarkan dari cetakan">×</button>') + '</div>').join('') + '</div>').join('') + '</div>';
     $$('[data-buang]').forEach(b => b.onclick = () => { state.pilih.delete(b.dataset.buang); simpanPilih(); route(); });
     $('#print').onclick = async () => {
       await Promise.all($$('.print-area img').map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; })));
       window.print();
       if (confirm('Tandai ' + rows.length + ' Mine Permit ini sudah dicetak?')) {
-        try { await q(sb.rpc('tandai_dicetak', { p_ids: rows.map(r => r.id) })); if (!params.get('ids')) { state.pilih.clear(); simpanPilih(); } toast('Ditandai sudah dicetak'); } catch (e) { toast(errMsg(e), 'err'); }
+        try { await q(sb.rpc('tandai_dicetak', { p_ids: rows.map(r => r.id) })); if (!params.get('ids')) { state.pilih.clear(); simpanPilih(); } toast('Ditandai sudah dicetak — keluar dari antrean cetak'); hitungAntrean(); if (params.get('dari') === 'antrean') location.hash = '#/cetak-antrean'; } catch (e) { toast(errMsg(e), 'err'); }
       }
     };
   }
@@ -532,11 +594,10 @@
       const nk = $('#fbaru').kat.value === 'non_kimper';
       $$('#fbaru .kim-only').forEach(x => x.hidden = nk);
       const tu = $('#fbaru input[name=jenis][value=tambah_unit]'); if (tu) { tu.closest('label').hidden = nk; if (nk && tu.checked) $('#fbaru input[name=jenis][value=baru]').checked = true; }
-      const jn = $('#fbaru').jenis.value, tg = +(state.setting.kimper_tenggang_perpanjangan_hari ?? 30), box = $('#fbaru .jenis-info');
+      const jn = $('#fbaru').jenis.value, box = $('#fbaru .jenis-info');
       const lewat = lama ? Math.round((new Date(new Date().toDateString()) - new Date(lama.berlaku_sampai + 'T00:00:00')) / 864e5) : 0;
-      box.innerHTML = jn === 'perpanjangan' ? (lewat > tg
-          ? '<div class="note err"><b>Telat perpanjang</b> — kartu lama habis ' + lewat + ' hari lalu (lewat tenggang ' + tg + ' hari). Syarat <b>lengkap seperti pengajuan baru</b> (KTP, pas foto, surat kompetensi, dst.). Nomor & ID kartu tetap, tercatat sebagai telat perpanjang.</div>'
-          : '<div class="note ok"><b>Perpanjangan cukup ujian teori' + (nk ? ' (General Induksi)' : '') + '.</b> Tidak perlu unggah dokumen. Ajukan sebelum masa berlaku habis (tenggang ' + tg + ' hari setelah habis)' + (lewat > 0 ? ' — kartu sudah habis ' + lewat + ' hari, sisa tenggang ' + (tg - lewat) + ' hari' : '') + '. Peserta ujian scan QR di HP-nya (tanpa akun) seperti pengajuan baru.</div>')
+      box.innerHTML = jn === 'perpanjangan'
+          ? '<div class="note ok"><b>Perpanjangan cukup ujian teori' + (nk ? ' (General Induksi)' : '') + '.</b> Tidak perlu unggah dokumen, berapa lama pun kartu sudah habis' + (lewat > 0 ? ' (kartu ini habis ' + lewat + ' hari lalu — tercatat telat perpanjang)' : '') + '. Nomor & ID kartu tetap. Peserta ujian scan QR di HP-nya (tanpa akun) seperti pengajuan baru.</div>'
         : jn === 'tambah_unit' ? '<div class="note ok"><b>Tambah unit:</b> wajib <b>surat keterangan kompetensi</b> untuk unit yang ditambahkan, lalu ujian teori.</div>'
         : nk ? '<div class="note ok"><b>Mine Permit non-KIMPER:</b> untuk karyawan yang tidak mengoperasikan unit. Syarat: KTP & pas foto, lalu <b>ujian General Induksi</b> (scan QR, nilai minimal 70).</div>' : '';
     };
@@ -615,17 +676,16 @@
     const final = ['disetujui', 'ditolak'].includes(p.status);
     const perp = p.jenis === 'perpanjangan';
     const wajibDok = new Set(aturan?.dokumen || state.syarat.filter(s => s.wajib).map(s => s.kode));
-    const telat = !!aturan?.telat, tg = aturan?.tenggang ?? 30;
-    const infoAturan = perp ? (telat
-        ? '<div class="note err"><b>Telat perpanjang</b> — Mine Permit lama habis ' + (aturan.hari_lewat ?? p.telat_hari ?? '?') + ' hari lalu (lewat masa tenggang ' + tg + ' hari). Syarat <b>lengkap seperti pengajuan baru</b>, termasuk surat kompetensi. Nomor & ID kartu tetap; tercatat sebagai telat perpanjang.</div>'
-        : '<div class="note ok"><b>Perpanjangan: cukup ujian teori.</b> Dokumen tidak wajib — unggah hanya bila ada perubahan (mis. SIM baru).' + (aturan?.hari_lewat > 0 ? ' Kartu sudah habis ' + aturan.hari_lewat + ' hari (masih dalam tenggang ' + tg + ' hari).' : '') + '</div>')
+    const telat = !!aturan?.telat;
+    const infoAturan = perp
+        ? '<div class="note ok"><b>Perpanjangan: cukup ujian teori.</b> Dokumen tidak wajib — unggah hanya bila ada perubahan (mis. SIM baru).' + (telat ? ' Kartu lama habis ' + (aturan?.hari_lewat || p.telat_hari || '?') + ' hari sebelum diajukan — tercatat telat perpanjang.' : '') + '</div>'
       : p.jenis === 'tambah_unit' ? '<div class="note ok"><b>Tambah unit:</b> cukup <b>surat keterangan kompetensi</b> untuk unit yang ditambahkan, lalu ujian teori.</div>' : '';
     const picBoleh = isPic() && ['draft', 'diajukan', 'verifikasi_dok'].includes(p.status);
     const bisaFoto = (isShe() && !final) || picBoleh;
     const idx = ALUR.indexOf(p.status);
     const nl = state.setting.kimper_nilai_lulus || {};
     v.innerHTML = '<div class="page-head"><div><a href="#/pengajuan" class="back">‹ Pengajuan</a><h1>' + esc(k.nama) + '</h1><div class="muted">' + esc(p.nomor) + ' · <b>' + esc(ownerNm(p.owner)) + '</b> · ' + (nkP ? '<b>Non-KIMPER</b> · ' : '') + JENIS_P[p.jenis] + ' · ' + esc(k.perusahaan?.nama) + ' · NIK ' + esc(k.nik) + '</div></div>' +
-      '<span class="badge pst-' + p.status + '">' + PST[p.status] + '</span>' + (telat ? ' <span class="badge st-dicabut">TELAT PERPANJANG</span>' : '') + '</div>' +
+      '<span class="badge pst-' + p.status + '">' + PST[p.status] + '</span>' + (telat ? ' <span class="badge st-dicabut">Telat perpanjang</span>' : '') + '</div>' +
       (p.status === 'ditolak' ? '<div class="note err">Ditolak: ' + esc(p.alasan_tolak) + '</div>' : '') +
       '<ol class="stepper">' + ALUR.map((s, i) => '<li class="' + (i < idx || p.status === 'disetujui' ? 'done' : i === idx ? 'now' : '') + '">' + PST[s] + '</li>').join('') + '</ol>' +
       '<div class="detail-grid"><section>' +
@@ -658,8 +718,8 @@
     // tombol alur
     const act = $('#pact'); const btns = [];
     if ((isShe() || isPic()) && p.status === 'draft') btns.push(['diajukan', isPic() ? 'Kirim ke SHE HM' : 'Ajukan', 'primary']);
-    if (isShe() && p.status === 'diajukan') btns.push(['verifikasi_dok', perp && !telat ? 'Mulai periksa data perpanjangan' : 'Mulai verifikasi dokumen', 'primary']);
-    if (isShe() && p.status === 'verifikasi_dok') btns.push(['uji', perp && !telat ? '✓ Data sesuai → buka ujian teori' : '✓ Setujui dokumen → buka ujian teori', 'primary']);
+    if (isShe() && p.status === 'diajukan') btns.push(['verifikasi_dok', perp ? 'Mulai periksa data perpanjangan' : 'Mulai verifikasi dokumen', 'primary']);
+    if (isShe() && p.status === 'verifikasi_dok') btns.push(['uji', perp ? '✓ Data sesuai → buka ujian teori' : '✓ Setujui dokumen → buka ujian teori', 'primary']);
     if (isShe() && p.status === 'uji' && (nkP || units.some(u => u.lulus))) btns.push(['menunggu_approval', 'Kirim ke SPV untuk persetujuan', 'primary']);
     if (canApprove() && p.status === 'menunggu_approval') btns.push(['disetujui', p.jenis === 'perpanjangan' ? 'LULUS — setujui & perpanjang' : 'LULUS — terbitkan Mine Permit', 'primary'], ['tidaklulus', 'TIDAK LULUS', 'danger']);
     if (isShe() && !final) btns.push(['ditolak', 'Tolak', 'danger']);
