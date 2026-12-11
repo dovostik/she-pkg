@@ -347,10 +347,11 @@
     const n = state.pilih.size;
     const tdk = new URLSearchParams(location.hash.split('?')[1] || '').get('st') === 'tidakaktif';
     b.innerHTML = n ? '<span><b>' + n + '</b> Mine Permit dipilih' + (tdk ? '' : ' (' + Math.ceil(n / KARTU_PER_A4) + ' lembar A4)') + '</span>' +
-      (tdk ? '<button class="btn primary sm" id="aktifkanpilih">Aktifkan kembali terpilih</button>' : '<a class="btn primary sm" href="#/cetak">Cetak terpilih</a><button class="btn sm" id="pindahpilih">Pindah owner</button><button class="btn sm danger" id="nonaktifpilih">Nonaktifkan terpilih</button>') +
+      (tdk ? '<button class="btn primary sm" id="aktifkanpilih">Aktifkan kembali terpilih</button>' : '<a class="btn primary sm" href="#/cetak">Cetak terpilih</a><button class="btn sm" id="xlspilih">Export Excel</button><button class="btn sm" id="pindahpilih">Pindah owner</button><button class="btn sm danger" id="nonaktifpilih">Nonaktifkan terpilih</button>') +
       '<button class="btn sm ghost" id="kosong">Kosongkan</button>' : '';
     if (!n) return;
     $('#kosong').onclick = () => { state.pilih.clear(); simpanPilih(); renderPilih(); $$('.pick').forEach(c => c.checked = false); };
+    if ($('#xlspilih')) $('#xlspilih').onclick = e => eksporExcel([...state.pilih], e.target);
     if ($('#pindahpilih')) $('#pindahpilih').onclick = () => pindahOwner([...state.pilih], n + ' Mine Permit terpilih', null, () => { state.pilih.clear(); simpanPilih(); });
     const ubahAktif = async (nonaktif, btn) => {
       const alasan = nonaktif ? prompt('Alasan menonaktifkan ' + n + ' Mine Permit (mis. karyawan keluar / pindah site):') : 'Diaktifkan kembali';
@@ -449,6 +450,59 @@
   }
   window.addEventListener('resize', fitPreview);
 
+  /* ---------- export Excel Mine Permit terpilih ---------- */
+  const muatSkrip = src => new Promise((ok, gagal) => { if ([...document.scripts].some(s => s.src === src)) return ok();
+    const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => gagal(new Error('Gagal memuat pustaka Excel (cek sinyal)')); document.head.appendChild(s); });
+  async function eksporExcel(ids, btn, label) {
+    if (!ids.length) return toast('Belum ada Mine Permit yang dipilih', 'err');
+    busy(btn, true, 'Menyiapkan Excel…');
+    try {
+      await muatSkrip('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
+      const rows = [];
+      for (let i = 0; i < ids.length; i += 100) rows.push(...await q(sb.from('v_mine_permit').select('*').in('id', ids.slice(i, i + 100))));
+      rows.sort((a, b) => (a.owner || '').localeCompare(b.owner || '') || (a.perusahaan || '').localeCompare(b.perusahaan || '') || (a.nama || '').localeCompare(b.nama || ''));
+      const tg = d => d ? new Date(String(d).length > 10 ? d : d + 'T00:00:00') : null;
+      const unit = (r, ak) => (r.unit || []).filter(u => u.akses === ak).map(u => u.nama).join(', ');
+      const data = rows.map((r, i) => ({
+        'No': i + 1,
+        'Nomor Mine Permit': r.nomor,
+        'Nomor lama': r.nomor_lama || '',
+        'Owner': ownerNm(r.owner),
+        'Kategori': r.kategori === 'non_kimper' ? 'Non-KIMPER' : 'KIMPER',
+        'Nama': r.nama,
+        'NIK': r.nik,
+        'Jabatan': r.jabatan || '',
+        'Perusahaan': r.perusahaan || '',
+        'Subkon': r.subkon || '',
+        'Akses kartu': r.kategori === 'non_kimper' ? '' : (r.akses_kartu === 'RESTRICTED' ? 'RESTRICTED' : 'FULL ACCESS'),
+        'Unit FULL (F)': unit(r, 'F'),
+        'Unit RESTRICTED (R)': unit(r, 'R'),
+        'SIM': r.sim_jenis || '',
+        'No. SIM': r.sim_nomor || '',
+        'SIM berlaku s/d': tg(r.sim_berlaku),
+        'Gol. darah': r.golongan_darah || '',
+        'Tgl terbit': tg(r.tgl_terbit),
+        'Berlaku s/d': tg(r.berlaku_sampai),
+        'Status': r.status,
+        'Diperpanjang (x)': r.perpanjangan_ke || 0,
+        'Telat perpanjang (x)': r.telat_perpanjang_ke || 0,
+        'Pelanggaran': +r.jml_pelanggaran || 0,
+        'Dicetak': r.dicetak_at ? tg(r.dicetak_at) : 'Belum',
+        'ID QR': (r.token_qr || '').slice(0, 12).toUpperCase()
+      }));
+      const ws = XLSX.utils.json_to_sheet(data, { cellDates: true, dateNF: 'dd-mm-yyyy' });
+      const kol = Object.keys(data[0] || { No: 1 });
+      ws['!cols'] = kol.map(k => ({ wch: Math.min(45, Math.max(k.length, ...data.map(d => String(d[k] instanceof Date ? '00-00-0000' : d[k] ?? '').length)) + 2) }));
+      ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: data.length, c: kol.length - 1 } }) };
+      ws['!freeze'] = { xSplit: 0, ySplit: 1 };
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Mine Permit');
+      const n = new Date(), p2 = x => String(x).padStart(2, '0');
+      XLSX.writeFile(wb, 'Mine_Permit_' + (label || 'terpilih') + '_' + n.getFullYear() + p2(n.getMonth() + 1) + p2(n.getDate()) + '_' + p2(n.getHours()) + p2(n.getMinutes()) + '.xlsx', { cellDates: true });
+      toast(rows.length + ' Mine Permit diexport ke Excel');
+    } catch (e) { toast(errMsg(e), 'err'); }
+    busy(btn, false);
+  }
+
   /* ---------- antrean cetak: kartu baru terbit / diperpanjang / pindah owner ---------- */
   async function hitungAntrean() {
     const el = $('#antreN'); if (!el || !isShe()) return;
@@ -469,15 +523,16 @@
           '<span class="mp-main"><b>' + esc(r.nama) + '</b><small>' + esc(r.nomor) + ' · ' + esc(r.perusahaan || '') + (r.kategori === 'non_kimper' ? ' · Non-KIMPER' : '') + '</small>' +
           '<small class="muted">' + esc(r.antre_cetak_alasan || '') + ' · ' + tgl(r.antre_cetak_sejak) + (r.cetak_ke ? ' · cetak ulang' : '') + (r.status !== 'aktif' ? ' · status ' + esc(r.status) : '') + '</small></span>' +
           '<span class="mp-side">' + ownBadge(r.owner) + '</span></a></div>').join('') + '</div>' +
-        '<div class="printbar antre-bar"><span id="ainfo2"></span><button class="btn primary" id="acetak">Cetak terpilih</button><button class="btn" id="akeluar">Keluarkan dari antrean</button></div>'
+        '<div class="printbar antre-bar"><span id="ainfo2"></span><button class="btn primary" id="acetak">Cetak terpilih</button><button class="btn" id="axls">Export Excel</button><button class="btn" id="akeluar">Keluarkan dari antrean</button></div>'
         : '<div class="empty">Antrean cetak kosong. Kartu yang baru terbit, diperpanjang, atau pindah owner otomatis muncul di sini.</div>');
     $('#aown').onchange = e => { location.hash = '#/cetak-antrean' + (e.target.value ? '?own=' + e.target.value : ''); };
     if (!rows.length) return;
     const terpilih = () => $$('.apick').filter(c => c.checked).map(c => c.value);
     const info = () => { const n = terpilih().length, t = n + ' dipilih · ' + Math.ceil(n / KARTU_PER_A4) + ' lembar A4';
-      $('#ainfo').textContent = t; $('#ainfo2').textContent = t; $('#semua').checked = n === rows.length; $('#acetak').disabled = $('#akeluar').disabled = !n; };
+      $('#ainfo').textContent = t; $('#ainfo2').textContent = t; $('#semua').checked = n === rows.length; $('#acetak').disabled = $('#akeluar').disabled = $('#axls').disabled = !n; };
     $$('.apick').forEach(c => c.onchange = info); info();
     $('#semua').onchange = e => { $$('.apick').forEach(c => c.checked = e.target.checked); info(); };
+    $('#axls').onclick = e => eksporExcel(terpilih(), e.target, 'antrean_cetak');
     $('#acetak').onclick = () => { simpanLokal('antre_pilih', terpilih()); location.hash = '#/cetak?dari=antrean'; };
     $('#akeluar').onclick = async e => {
       const ids = terpilih(); if (!confirm('Keluarkan ' + ids.length + ' Mine Permit dari antrean cetak tanpa mencetak?')) return;
