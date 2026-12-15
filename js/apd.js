@@ -10,6 +10,9 @@
 
   const GAMBAR = [['helm', 'Helm', 'img/apd/helm.png'], ['kacamata', 'Kacamata', 'img/apd/kacamata.png'], ['rompi', 'Rompi', 'img/apd/rompi.jpg'],
     ['sepatu-ka', 'Sepatu kanan', 'img/apd/sepatu-ka.png'], ['sepatu-ki', 'Sepatu kiri', 'img/apd/sepatu-ki.png']];
+  // APD → gambar sketsa yang boleh ditandai
+  const GAMBAR_APD = { HELM: ['helm'], INNER: ['helm'], KCMT: ['kacamata'], ROMPI: ['rompi'], SHOES: ['sepatu-ka', 'sepatu-ki'], BOOTS: ['sepatu-ka', 'sepatu-ki'] };
+  const gambarBoleh = kodes => new Set(kodes.flatMap(k => GAMBAR_APD[k] || []));
   const ST = { menunggu_atasan: 'Menunggu atasan', menunggu_she: 'Menunggu SPV SHE', disetujui: 'Disetujui', ditolak: 'Ditolak' };
   const stBadge = s => '<span class="badge ba-' + s + '">' + (ST[s] || s) + '</span>';
   const HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
@@ -24,14 +27,17 @@
   const pubWrap = (judul, inner) => '<div class="publik"><header class="pub-head"><img class="pub-logo" src="img/pkg-mark.svg" alt=""><b>SHE PKG</b> · ' + esc(judul) + '</header><main class="pub-main">' + inner + '</main></div>';
 
   /* ---------- sketsa: tandai bagian APD yang rusak ---------- */
-  function sketsaHTML(marks, edit) {
-    return '<div class="sketsa' + (edit ? ' edit' : '') + '">' + GAMBAR.map(([g, label, src]) => '<figure data-g="' + g + '"><div class="sk-img"><img src="' + src + '" alt="' + label + '" draggable="false">' +
+  function sketsaHTML(marks, edit, boleh) {
+    return '<div class="sketsa' + (edit ? ' edit' : '') + '">' + GAMBAR.map(([g, label, src]) => '<figure data-g="' + g + '"' + (edit && boleh && !boleh.has(g) ? ' class="mati"' : '') + '><div class="sk-img"><img src="' + src + '" alt="' + label + '" draggable="false">' +
       (marks || []).filter(m => m.g === g).map((m, i) => '<i class="sk-x" style="left:' + (m.x * 100) + '%;top:' + (m.y * 100) + '%" data-i="' + (marks.indexOf(m)) + '"></i>').join('') +
       '</div><figcaption>' + label + '</figcaption></figure>').join('') + '</div>';
   }
-  function pasangSketsa(wrap, marks) {
-    const gambar = () => { wrap.innerHTML = sketsaHTML(marks, true); ikat(); };
-    const ikat = () => $$('.sk-img', wrap).forEach(box => {
+  function pasangSketsa(wrap, marks, bolehFn) {
+    const gambar = () => {
+      const boleh = bolehFn ? bolehFn() : null;
+      if (boleh) for (let i = marks.length - 1; i >= 0; i--) if (!boleh.has(marks[i].g)) marks.splice(i, 1);
+      wrap.innerHTML = (boleh && !boleh.size ? '<p class="small muted">Centang APD yang rusak dulu (helm, kacamata, rompi, atau sepatu) — gambarnya akan aktif untuk ditandai.</p>' : '') + sketsaHTML(marks, true, boleh); ikat(); };
+    const ikat = () => $$('figure:not(.mati) .sk-img', wrap).forEach(box => {
       box.onclick = e => {
         if (e.target.classList.contains('sk-x')) { marks.splice(+e.target.dataset.i, 1); return gambar(); }
         const r = box.getBoundingClientRect(); if (marks.length >= 40) return;
@@ -39,6 +45,7 @@
       };
     });
     gambar();
+    return gambar;
   }
 
   /* ---------- tanda tangan di layar ---------- */
@@ -90,7 +97,7 @@
     f.waktu.value = isiTglLokal(new Date());
     const tHari = () => { $('#harinya').textContent = f.waktu.value ? 'Hari: ' + hari(dariTglLokal(f.waktu.value)) + ', ' + tglPanjang(dariTglLokal(f.waktu.value)) + ' pukul ' + jamWib(dariTglLokal(f.waktu.value)) : ''; };
     f.waktu.oninput = tHari; tHari();
-    pasangSketsa($('#sk'), marks);
+    let gambarSketsa = () => {};
     const ttd = padTtd($('#ttd'));
     let tm = null;
     $('#kcari').oninput = e => {
@@ -109,6 +116,8 @@
         $('#ganti').onclick = () => viewPublik();
         $('#apdlist').innerHTML = kar.apd.map(a => '<label class="serah-it"><input type="checkbox" name="apd" value="' + esc(a.kode) + '"> <b>' + esc(a.nama) + '</b><small>terakhir terima: ' + (a.tgl ? tgl(a.tgl) : 'belum tercatat') + '</small>' +
           '<input name="uk_' + esc(a.kode) + '" placeholder="ukuran (mis. 8, L)" value="' + esc(a.ukuran && a.ukuran !== '-' ? a.ukuran : '') + '"></label>').join('');
+        gambarSketsa = pasangSketsa($('#sk'), marks, () => gambarBoleh(dipilih().map(x => x.jenis_kode)));
+        $$('input[name=apd]', f).forEach(c => c.onchange = () => gambarSketsa());
         $('#sisa').hidden = false;
       } catch (er) { A().toast(A().errMsg(er), 'err'); }
     }

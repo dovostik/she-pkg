@@ -300,3 +300,4 @@ label.cek { display: flex; gap: .5rem; align-items: flex-start; margin: .8rem 0;
   .ba-cetak .sk-x { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
 .apd-btn { background: #017129; border-color: #017129; color: #fff; font-weight: 700; margin-top: .6rem; }
+.sketsa figure.mati { opacity: .3; filter: grayscale(1); } .sketsa figure.mati .sk-img { cursor: not-allowed; border-style: solid; }
