@@ -124,6 +124,7 @@
     if (isShe()) nav.push(['cetak-antrean', 'Antrean cetak <i class="nbadge" id="antreN"></i>']);
     if (canScan()) nav.push(['scan', 'Scan']);
     nav.push(['pelanggaran', 'Pelanggaran']);
+    if (isShe() || role() === 'gudang') nav.push(['apd', 'APD']);
     nav.splice(0, 0, ['hazard', 'Hazard']);
     if (canApprove()) nav.push(['akun', 'Akun']);
     document.body.innerHTML =
@@ -153,6 +154,9 @@
   async function route() {
     const qsU = new URLSearchParams(location.search).get('ujian');
     if (qsU && window.Ujian) return Ujian.viewPublik(qsU);
+    const qsS = new URLSearchParams(location.search);
+    if (qsS.get('ba_atasan') && window.Apd) return Apd.viewAtasan(qsS.get('ba_atasan'));
+    if (qsS.has('ba') && window.Apd) return Apd.viewPublik();
     if (/^#(access_token|error)=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search + '#/');
     if (state.recovery) return state.user ? viewSandiBaru() : viewLogin('Tautan reset sandi tidak valid atau sudah kadaluarsa. Minta tautan baru.');
     if (!state.user) return viewLogin();
@@ -170,6 +174,7 @@
       if (parts[0] === 'scan') return await Scan.view(v);
       if (parts[0] === 'pelanggaran') return await viewPelanggaran(v, params);
       if (parts[0] === 'hazard') return await Hazard.view(v, parts, params);
+      if (parts[0] === 'apd') return await Apd.view(v, parts, params);
       if (parts[0] === 'ujian') return await Ujian.viewBank(v);
       if (parts[0] === 'akun' && canApprove()) return await viewAkun(v, params);
       v.innerHTML = '<p>Halaman tidak ditemukan.</p>';
@@ -191,7 +196,8 @@
       '<button class="btn primary block">Masuk</button><div class="login-err err"></div></form>' +
       '<p class="small center"><a href="#" id="kelupa">Lupa kata sandi?</a></p>' +
       '<div class="pub-btn"><a class="btn warn-btn block" href="?lapor=1">⚠ Lapor hazard tanpa akun</a><small class="muted">Cukup nama, jabatan & perusahaan</small>' +
-      '<a class="btn ujian-btn block" href="?ujian=1">📝 Ujian teori Mine Permit</a><small class="muted">Untuk peserta — scan QR dari petugas SHE / PIC</small></div>' +
+      '<a class="btn ujian-btn block" href="?ujian=1">📝 Ujian teori Mine Permit</a><small class="muted">Untuk peserta — scan QR dari petugas SHE / PIC</small>' +
+      '<a class="btn apd-btn block" href="?ba=1">🦺 BA kerusakan / kehilangan APD</a><small class="muted">Karyawan internal — disetujui atasan & SPV SHE</small></div>' +
       '<p class="small center">Belum punya akun? <a href="#" id="kedaftar">Daftar di sini</a></p>' +
       '<p class="small center muted versi-app">Versi aplikasi ' + (window.SHE_CONFIG?.versi || '-') + '</p>');
     $('#kedaftar').onclick = e => { e.preventDefault(); viewDaftar(); };
