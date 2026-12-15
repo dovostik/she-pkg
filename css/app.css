@@ -301,3 +301,6 @@ label.cek { display: flex; gap: .5rem; align-items: flex-start; margin: .8rem 0;
 }
 .apd-btn { background: #017129; border-color: #017129; color: #fff; font-weight: 700; margin-top: .6rem; }
 .sketsa figure.mati { opacity: .3; filter: grayscale(1); } .sketsa figure.mati .sk-img { cursor: not-allowed; border-style: solid; }
+.foto-apd { border: 1px solid var(--line); border-radius: 8px; padding: .5rem .6rem; margin-bottom: .5rem; background: #fff; }
+.foto-apd-judul { margin: .4rem 0 .2rem; } .foto-apd .actions { margin-top: .3rem; }
+.ba-lamp-ket { font-weight: 700; margin: 0 0 1mm; } .ba-lamp { height: 95mm; }

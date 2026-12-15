@@ -88,8 +88,7 @@
       '<fieldset><legend>3. APD yang rusak / hilang</legend><p class="small muted">Centang semua APD yang rusak/hilang (boleh lebih dari satu).</p><div class="serah-grid" id="apdlist"></div></fieldset>' +
       '<fieldset><legend>4. Uraian kejadian</legend><textarea name="uraian" rows="4" required minlength="10" placeholder="Ceritakan bagaimana APD rusak / hilang"></textarea></fieldset>' +
       '<fieldset id="fsk"><legend>5. Sketsa kerusakan</legend><p class="small muted">Ketuk bagian APD yang rusak untuk memberi tanda ✕ (ketuk tanda untuk menghapus).</p><div id="sk"></div></fieldset>' +
-      '<fieldset><legend>6. Foto APD <span id="fwajib" class="small muted">(wajib, maks 6)</span></legend><p class="small muted">Foto langsung dari kamera — otomatis diberi stempel waktu, nama & APD.</p><div class="foto-grid" id="fgrid"></div>' +
-        '<div class="actions" id="fbtn"><button type="button" class="btn primary" id="kam">📷 Foto dengan kamera</button><label class="btn ghost sm" id="galeri">Pilih dari galeri<input type="file" accept="image/*" hidden></label></div></fieldset>' +
+      '<fieldset><legend>6. Foto per APD <span id="fwajib" class="small muted"></span></legend><p class="small muted">Satu foto untuk setiap APD yang dicentang (maks 3 per APD). Foto langsung dari kamera — otomatis diberi stempel waktu, nama & APD.</p><div id="fotoapd"></div></fieldset>' +
       '<fieldset><legend>7. Tanda tangan pembuat (yang bersangkutan)</legend><div id="ttd"></div></fieldset>' +
       '<div class="note small">Pengajuan ini menyimpan identitas perangkat & alamat IP untuk mencegah BA atas nama orang lain. Persetujuan atasan wajib dari HP atasan sendiri.</div>' +
       '<div class="actions"><button class="btn primary" id="kirim">Kirim BA</button><a class="btn ghost" href="./">Batal</a></div></div></form>');
@@ -117,32 +116,43 @@
         $('#apdlist').innerHTML = kar.apd.map(a => '<label class="serah-it"><input type="checkbox" name="apd" value="' + esc(a.kode) + '"> <b>' + esc(a.nama) + '</b><small>terakhir terima: ' + (a.tgl ? tgl(a.tgl) : 'belum tercatat') + '</small>' +
           '<input name="uk_' + esc(a.kode) + '" placeholder="ukuran (mis. 8, L)" value="' + esc(a.ukuran && a.ukuran !== '-' ? a.ukuran : '') + '"></label>').join('');
         gambarSketsa = pasangSketsa($('#sk'), marks, () => gambarBoleh(dipilih().map(x => x.jenis_kode)));
-        $$('input[name=apd]', f).forEach(c => c.onchange = () => gambarSketsa());
+        $$('input[name=apd]', f).forEach(c => c.onchange = () => { gambarSketsa(); gambarFoto(); }); gambarFoto();
         $('#sisa').hidden = false;
       } catch (er) { A().toast(A().errMsg(er), 'err'); }
     }
     const dipilih = () => $$('input[name=apd]:checked', f).map(c => ({ jenis_kode: c.value, ukuran: f['uk_' + c.value].value.trim(), nama: kar.apd.find(a => a.kode === c.value).nama }));
     const kej = () => f.kej.value;
-    const sesuaiKej = () => { $('#fwajib').textContent = kej() === 'rusak' ? '(wajib, maks 6)' : '(opsional, maks 6)'; $('#fsk').style.display = kej() === 'rusak' ? '' : 'none'; };
-    $$('input[name=kej]', f).forEach(r => r.onchange = sesuaiKej); sesuaiKej();
-    const gambarFoto = () => { $('#fgrid').innerHTML = foto.map((d, i) => '<span class="fthumb"><img src="' + d + '" alt=""><button type="button" data-hapus="' + i + '">✕</button></span>').join('');
-      $$('[data-hapus]').forEach(b => b.onclick = () => { foto.splice(+b.dataset.hapus, 1); gambarFoto(); }); $('#fbtn').style.display = foto.length >= 6 ? 'none' : ''; };
-    $('#kam').onclick = async () => {
-      if (!window.Hazard?.kamera) return A().toast('Kamera tidak tersedia, pilih dari galeri', 'err');
-      const items = dipilih(); if (!items.length) return A().toast('Centang dulu APD yang rusak/hilang', 'err');
-      const at = new Date();
-      const blob = await Hazard.kamera(() => ['BA APD · ' + items.map(x => x.nama).join(', ').slice(0, 80), at.toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(/\./g, ':') + ' WIB · ' + (f.lokasi.value.trim() || '-'),
-        'Karyawan: ' + kar.nama + ' · ' + dev.slice(0, 8)], 'Foto otomatis diberi stempel waktu, nama & APD.');
-      if (!blob) return;
-      try { foto.push(await kecilkan(blob)); gambarFoto(); } catch (er) { A().toast(A().errMsg(er), 'err'); }
-    };
-    $('#galeri input').onchange = async e => { const fl = e.target.files[0]; e.target.value = ''; if (!fl) return;
-      try { foto.push(await kecilkan(fl)); gambarFoto(); } catch (er) { A().toast(A().errMsg(er), 'err'); } };
+    const sesuaiKej = () => { $('#fwajib').textContent = kej() === 'rusak' ? '(wajib tiap APD)' : '(opsional)'; $('#fsk').style.display = kej() === 'rusak' ? '' : 'none'; };
+    $$('input[name=kej]', f).forEach(r => r.onchange = () => { sesuaiKej(); if (kar) gambarFoto(); }); sesuaiKej();
+    // foto per APD: [{ jenis_kode, data }]
+    const fotoApd = k => foto.filter(x => x.jenis_kode === k);
+    const stempel = (nama, at) => ['BA APD · ' + nama + ' (' + kej() + ')', at.toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(/\./g, ':') + ' WIB · ' + (f.lokasi.value.trim() || '-'),
+      'Karyawan: ' + kar.nama + ' · ' + dev.slice(0, 8)];
+    function gambarFoto() {
+      const items = kar ? dipilih() : [];
+      for (let i = foto.length - 1; i >= 0; i--) if (!items.some(x => x.jenis_kode === foto[i].jenis_kode)) foto.splice(i, 1);
+      $('#fotoapd').innerHTML = items.length ? items.map(x => { const fs = fotoApd(x.jenis_kode);
+        return '<div class="foto-apd"><div class="foto-apd-judul"><b>' + esc(x.nama) + '</b> <span class="small ' + (fs.length ? 'muted' : 'err') + '">' + (fs.length ? fs.length + ' foto' : (kej() === 'rusak' ? 'belum ada foto' : 'opsional')) + '</span></div>' +
+          '<div class="foto-grid">' + fs.map(d => '<span class="fthumb"><img src="' + d.data + '" alt="Foto ' + esc(x.nama) + '"><button type="button" data-hapus="' + foto.indexOf(d) + '" aria-label="Hapus foto">✕</button></span>').join('') + '</div>' +
+          (fs.length < 3 ? '<div class="actions"><button type="button" class="btn primary sm" data-kam="' + esc(x.jenis_kode) + '">📷 Foto ' + esc(x.nama) + '</button><label class="btn ghost sm">Galeri<input type="file" accept="image/*" hidden data-gal="' + esc(x.jenis_kode) + '"></label></div>' : '') + '</div>'; }).join('')
+        : '<p class="small muted">Centang APD di bagian 3 dulu.</p>';
+      $$('[data-hapus]', $('#fotoapd')).forEach(bt => bt.onclick = () => { foto.splice(+bt.dataset.hapus, 1); gambarFoto(); });
+      $$('[data-kam]', $('#fotoapd')).forEach(bt => bt.onclick = async () => {
+        if (!window.Hazard?.kamera) return A().toast('Kamera tidak tersedia, pakai Galeri', 'err');
+        const kd = bt.dataset.kam, nm = dipilih().find(x => x.jenis_kode === kd).nama, at = new Date();
+        const blob = await Hazard.kamera(() => stempel(nm, at), 'Foto ' + nm + ' — otomatis diberi stempel waktu, nama & APD.');
+        if (!blob) return;
+        try { foto.push({ jenis_kode: kd, data: await kecilkan(blob) }); gambarFoto(); } catch (er) { A().toast(A().errMsg(er), 'err'); }
+      });
+      $$('[data-gal]', $('#fotoapd')).forEach(inp => inp.onchange = async e => { const fl = e.target.files[0]; e.target.value = ''; if (!fl) return;
+        try { foto.push({ jenis_kode: inp.dataset.gal, data: await kecilkan(fl) }); gambarFoto(); } catch (er) { A().toast(A().errMsg(er), 'err'); } });
+    }
     f.onsubmit = async e => {
       e.preventDefault(); const b = $('#kirim');
       if (!kar) return A().toast('Pilih nama karyawan dulu', 'err');
       const items = dipilih(); if (!items.length) return A().toast('Centang minimal satu APD yang rusak/hilang', 'err');
-      if (kej() === 'rusak' && !foto.length) return A().toast('Foto kerusakan wajib (minimal 1)', 'err');
+      const tanpaFoto = items.filter(x => !fotoApd(x.jenis_kode).length);
+      if (kej() === 'rusak' && tanpaFoto.length) return A().toast('Foto wajib untuk setiap APD: ' + tanpaFoto.map(x => x.nama).join(', '), 'err');
       if (ttd.kosong()) return A().toast('Tanda tangan pembuat wajib', 'err');
       const p = { perangkat_id: dev, client_id: (crypto.randomUUID ? crypto.randomUUID() : dev + '-' + Date.now()), karyawan_id: kar.id, jenis_kejadian: kej(),
         kejadian_at: dariTglLokal(f.waktu.value), lokasi: f.lokasi.value.trim(), items: items.map(x => ({ jenis_kode: x.jenis_kode, ukuran: x.ukuran })), uraian: f.uraian.value.trim(),
@@ -162,6 +172,9 @@
     };
   }
 
+  const kelompokFoto = (b, fotos) => { const g = new Map();
+    fotos.forEach(x => { const nm = ((b.items || []).find(i => i.jenis_kode === x.jenis_kode) || {}).nama || 'APD'; if (!g.has(nm)) g.set(nm, []); g.get(nm).push(x); });
+    return [...g]; };
   /* isi BA (dipakai halaman atasan, detail SHE, dan cetak) */
   function isiBA(b, file) {
     const fotos = file.filter(x => x.jenis === 'foto');
@@ -175,7 +188,7 @@
       (b.items || []).map(i => '<tr><td>' + esc(i.nama || i.jenis_kode) + '</td><td>' + esc(i.ukuran || '-') + '</td><td>' + (i.tgl_terakhir_terima ? tgl(i.tgl_terakhir_terima) : '-') + '</td>' + (b.status === 'disetujui' ? '<td>' + (i.diganti_at ? 'sudah ' + tgl(i.diganti_at) : '<b>belum</b>') + '</td>' : '') + '</tr>').join('') + '</tbody></table>' +
       '<h4>Uraian kejadian</h4><p class="ba-uraian">' + esc(b.uraian) + '</p>' +
       (b.jenis_kejadian === 'rusak' ? '<h4>Sketsa kerusakan</h4>' + sketsaHTML(b.sketsa || [], false) : '') +
-      (fotos.length ? '<h4>Foto</h4><div class="ba-foto">' + fotos.map(x => '<a href="' + x.data + '" target="_blank" rel="noopener"><img src="' + x.data + '" alt="Foto kerusakan"></a>').join('') + '</div>' : '');
+      (fotos.length ? '<h4>Foto</h4>' + kelompokFoto(b, fotos).map(([nm, fs]) => '<div class="foto-apd-judul"><b>' + esc(nm) + '</b></div><div class="ba-foto">' + fs.map(x => '<a href="' + x.data + '" target="_blank" rel="noopener"><img src="' + x.data + '" alt="Foto ' + esc(nm) + '"></a>').join('') + '</div>').join('') : '');
   }
 
   /* ================= HALAMAN PUBLIK: persetujuan atasan ================= */
@@ -257,7 +270,7 @@
   }
 
   async function viewBADetail(v, id, params) {
-    const [[b], file, jenis, items] = await Promise.all([A().q(A().sb.from('apd_ba').select('*').eq('id', id)), A().q(A().sb.from('apd_ba_file').select('jenis,urut,data').eq('ba_id', id).order('urut')), jenisList(),
+    const [[b], file, jenis, items] = await Promise.all([A().q(A().sb.from('apd_ba').select('*').eq('id', id)), A().q(A().sb.from('apd_ba_file').select('jenis,jenis_kode,urut,data').eq('ba_id', id).order('urut')), jenisList(),
       A().q(A().sb.from('apd_ba_item').select('jenis_kode,ukuran,tgl_terakhir_terima,diganti_at').eq('ba_id', id))]);
     if (!b) { v.innerHTML = '<div class="empty">BA tidak ditemukan.</div>'; return; }
     const nmJ = k => (jenis.find(j => j.kode === k) || {}).nama || k;
@@ -277,7 +290,7 @@
         (b.status === 'ditolak' ? '<div class="note err">Ditolak ' + (b.ditolak_oleh === 'she' ? 'SPV SHE' : 'atasan') + ': ' + esc(b.alasan_tolak || '-') + '</div>' : '') +
         (b.atasan_perangkat && b.atasan_perangkat === b.perangkat_id ? '<div class="note err">Peringatan: persetujuan atasan dari HP yang sama dengan pembuat.</div>' : '') +
         (b.status === 'menunggu_atasan' ? '<div class="note">Menunggu atasan. Tautan persetujuan bisa dikirim ulang:<div class="actions"><a class="btn sm primary" target="_blank" rel="noopener" href="' + esc(waLink(b.nomor, b.nama, b.atasan_token)) + '">Kirim via WhatsApp</a><button class="btn sm" id="salinA">Salin tautan</button></div></div>' : '') +
-        (b.status === 'menunggu_she' && bolehSetuju() ? '<form id="fshe" class="form"><h4>Keputusan SPV SHE</h4><label class="lbl">Catatan <small class="muted">(wajib bila menolak)</small><textarea name="catatan" rows="2"></textarea></label><div class="lbl">Tanda tangan SPV SHE <small class="muted">(opsional, untuk cetak)</small></div><div id="ttdshe"></div>' +
+        (b.status === 'menunggu_she' && bolehSetuju() ? '<form id="fshe" class="form"><h4>Keputusan SPV SHE</h4><label class="lbl">Catatan <small class="muted">(wajib bila menolak)</small><textarea name="catatan" rows="2"></textarea></label><div class="lbl">Tanda tangan SPV SHE (Mengetahui) <small class="muted">— wajib untuk menyetujui</small></div><div id="ttdshe"></div>' +
           '<div class="actions"><button class="btn primary" value="setuju">✓ Setujui — APD boleh diganti</button><button class="btn danger" value="tolak">Tolak</button></div></form>'
           : b.status === 'menunggu_she' ? '<div class="note">Menunggu persetujuan SPV SHE.</div>' : '') +
         (b.status === 'disetujui' && !b.diganti_at ? '<div class="actions"><a class="btn primary" href="#/apd/k/' + b.karyawan_id + '?serah=' + b.items.filter(i => !i.diganti_at).map(i => i.jenis_kode).join(',') + '">Catat penyerahan APD pengganti</a></div>' : '') +
@@ -291,6 +304,7 @@
     f.onsubmit = async e => {
       e.preventDefault(); const btn = $('button[value=' + aksi + ']', f);
       if (aksi === 'tolak' && f.catatan.value.trim().length < 3) return A().toast('Isi alasan penolakan', 'err');
+      if (aksi === 'setuju' && pad.kosong()) return A().toast('Tanda tangan SPV SHE wajib sebelum menyetujui', 'err');
       A().busy(btn, true);
       try { await A().q(A().sb.rpc('apd_ba_she_putus', { p_id: b.id, p_setuju: aksi === 'setuju', p_catatan: f.catatan.value.trim() || null, p_ttd: pad.data() }));
         A().toast(aksi === 'setuju' ? 'BA disetujui — APD boleh diganti' : 'BA ditolak'); A().route();
@@ -319,7 +333,7 @@
       '<div class="ttd3 cetak">' + kotakTtd('Dibuat Oleh,', 'Bersangkutan', b.nama, ttd('ttd_pembuat')) + kotakTtd('Disetujui oleh,', 'Section Head ybs', b.atasan_nama, ttd('ttd_atasan')) +
         kotakTtd('Mengetahui,', 'SHE Section', b.she_nama, ttd('ttd_she')) + '</div></section>' +
       (fotos.length ? '<section class="ba-hal"><header class="ba-kop"><img src="img/pkg-logo-teks.png" alt=""><div><h2>FOTO ' + (b.jenis_kejadian === 'hilang' ? 'KEHILANGAN' : 'KERUSAKAN') + ' APD</h2><div class="small">Lampiran BA ' + esc(b.nomor) + '</div></div></header>' +
-        fotos.map(x => '<div class="ba-lamp"><img src="' + x.data + '" alt=""></div>').join('') + '</section>' : '') + '</div>';
+        kelompokFoto(b, fotos).map(([nm, fs]) => fs.map(x => '<div class="ba-lamp-ket"><b>' + esc(nm) + '</b></div><div class="ba-lamp"><img src="' + x.data + '" alt=""></div>').join('')).join('') + '</section>' : '') + '</div>';
   }
 
   /* ---------- daftar APD karyawan internal ---------- */
