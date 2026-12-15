@@ -78,10 +78,11 @@
       '<div id="sisa" hidden>' +
       '<fieldset><legend>2. Kejadian</legend><div class="seg"><label><input type="radio" name="kej" value="rusak" checked><span>Rusak</span></label><label><input type="radio" name="kej" value="hilang"><span>Hilang</span></label></div>' +
         '<div class="grid2"><label class="lbl">Hari, tanggal &amp; waktu<input type="datetime-local" name="waktu" required></label><label class="lbl">Lokasi<input name="lokasi" required minlength="3" placeholder="mis. Pit 3, Workshop ABA"></label></div><p class="small muted" id="harinya"></p></fieldset>' +
-      '<fieldset><legend>3. APD</legend><div class="grid2"><label class="lbl">Jenis APD<select name="jenis" required></select></label><label class="lbl">Ukuran APD<input name="ukuran" placeholder="mis. 8, L, -"></label></div><p class="small" id="terakhir"></p></fieldset>' +
+      '<fieldset><legend>3. APD yang rusak / hilang</legend><p class="small muted">Centang semua APD yang rusak/hilang (boleh lebih dari satu).</p><div class="serah-grid" id="apdlist"></div></fieldset>' +
       '<fieldset><legend>4. Uraian kejadian</legend><textarea name="uraian" rows="4" required minlength="10" placeholder="Ceritakan bagaimana APD rusak / hilang"></textarea></fieldset>' +
       '<fieldset id="fsk"><legend>5. Sketsa kerusakan</legend><p class="small muted">Ketuk bagian APD yang rusak untuk memberi tanda ✕ (ketuk tanda untuk menghapus).</p><div id="sk"></div></fieldset>' +
-      '<fieldset><legend>6. Foto kerusakan <span id="fwajib" class="small muted">(wajib, maks 3)</span></legend><div class="foto-grid" id="fgrid"></div><label class="btn" id="ambil">📷 Ambil / pilih foto<input type="file" accept="image/*" capture="environment" hidden></label></fieldset>' +
+      '<fieldset><legend>6. Foto APD <span id="fwajib" class="small muted">(wajib, maks 6)</span></legend><p class="small muted">Foto langsung dari kamera — otomatis diberi stempel waktu, nama & APD.</p><div class="foto-grid" id="fgrid"></div>' +
+        '<div class="actions" id="fbtn"><button type="button" class="btn primary" id="kam">📷 Foto dengan kamera</button><label class="btn ghost sm" id="galeri">Pilih dari galeri<input type="file" accept="image/*" hidden></label></div></fieldset>' +
       '<fieldset><legend>7. Tanda tangan pembuat (yang bersangkutan)</legend><div id="ttd"></div></fieldset>' +
       '<div class="note small">Pengajuan ini menyimpan identitas perangkat & alamat IP untuk mencegah BA atas nama orang lain. Persetujuan atasan wajib dari HP atasan sendiri.</div>' +
       '<div class="actions"><button class="btn primary" id="kirim">Kirim BA</button><a class="btn ghost" href="./">Batal</a></div></div></form>');
@@ -106,33 +107,41 @@
         kar = await A().q(A().sb.rpc('apd_publik_karyawan', { p_id: id }));
         $('#kpilih').innerHTML = '<div class="kr-kartu"><b>' + esc(kar.nama) + '</b><small>' + esc([kar.jabatan, kar.departemen, kar.perusahaan].filter(Boolean).join(' · ')) + (kar.nik ? ' · NIK/NPK ' + esc(kar.nik) : '') + '</small><button type="button" class="btn sm ghost" id="ganti">Ganti</button></div>';
         $('#ganti').onclick = () => viewPublik();
-        f.jenis.innerHTML = '<option value="">— pilih —</option>' + kar.apd.map(a => '<option value="' + esc(a.kode) + '">' + esc(a.nama) + '</option>').join('');
+        $('#apdlist').innerHTML = kar.apd.map(a => '<label class="serah-it"><input type="checkbox" name="apd" value="' + esc(a.kode) + '"> <b>' + esc(a.nama) + '</b><small>terakhir terima: ' + (a.tgl ? tgl(a.tgl) : 'belum tercatat') + '</small>' +
+          '<input name="uk_' + esc(a.kode) + '" placeholder="ukuran (mis. 8, L)" value="' + esc(a.ukuran && a.ukuran !== '-' ? a.ukuran : '') + '"></label>').join('');
         $('#sisa').hidden = false;
       } catch (er) { A().toast(A().errMsg(er), 'err'); }
     }
-    f.jenis.onchange = () => { const a = kar?.apd.find(x => x.kode === f.jenis.value);
-      if (a && a.ukuran && a.ukuran !== '-' && !f.ukuran.value) f.ukuran.value = a.ukuran;
-      $('#terakhir').innerHTML = a ? 'Tgl terakhir terima APD: <b>' + (a.tgl ? tgl(a.tgl) : 'belum tercatat') + '</b>' : ''; };
+    const dipilih = () => $$('input[name=apd]:checked', f).map(c => ({ jenis_kode: c.value, ukuran: f['uk_' + c.value].value.trim(), nama: kar.apd.find(a => a.kode === c.value).nama }));
     const kej = () => f.kej.value;
-    const sesuaiKej = () => { $('#fwajib').textContent = kej() === 'rusak' ? '(wajib, maks 3)' : '(opsional, maks 3)'; $('#fsk').style.display = kej() === 'rusak' ? '' : 'none'; };
+    const sesuaiKej = () => { $('#fwajib').textContent = kej() === 'rusak' ? '(wajib, maks 6)' : '(opsional, maks 6)'; $('#fsk').style.display = kej() === 'rusak' ? '' : 'none'; };
     $$('input[name=kej]', f).forEach(r => r.onchange = sesuaiKej); sesuaiKej();
     const gambarFoto = () => { $('#fgrid').innerHTML = foto.map((d, i) => '<span class="fthumb"><img src="' + d + '" alt=""><button type="button" data-hapus="' + i + '">✕</button></span>').join('');
-      $$('[data-hapus]').forEach(b => b.onclick = () => { foto.splice(+b.dataset.hapus, 1); gambarFoto(); }); $('#ambil').style.display = foto.length >= 3 ? 'none' : ''; };
-    $('#ambil input').onchange = async e => { const fl = e.target.files[0]; e.target.value = ''; if (!fl) return;
+      $$('[data-hapus]').forEach(b => b.onclick = () => { foto.splice(+b.dataset.hapus, 1); gambarFoto(); }); $('#fbtn').style.display = foto.length >= 6 ? 'none' : ''; };
+    $('#kam').onclick = async () => {
+      if (!window.Hazard?.kamera) return A().toast('Kamera tidak tersedia, pilih dari galeri', 'err');
+      const items = dipilih(); if (!items.length) return A().toast('Centang dulu APD yang rusak/hilang', 'err');
+      const at = new Date();
+      const blob = await Hazard.kamera(() => ['BA APD · ' + items.map(x => x.nama).join(', ').slice(0, 80), at.toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(/\./g, ':') + ' WIB · ' + (f.lokasi.value.trim() || '-'),
+        'Karyawan: ' + kar.nama + ' · ' + dev.slice(0, 8)], 'Foto otomatis diberi stempel waktu, nama & APD.');
+      if (!blob) return;
+      try { foto.push(await kecilkan(blob)); gambarFoto(); } catch (er) { A().toast(A().errMsg(er), 'err'); }
+    };
+    $('#galeri input').onchange = async e => { const fl = e.target.files[0]; e.target.value = ''; if (!fl) return;
       try { foto.push(await kecilkan(fl)); gambarFoto(); } catch (er) { A().toast(A().errMsg(er), 'err'); } };
     f.onsubmit = async e => {
       e.preventDefault(); const b = $('#kirim');
       if (!kar) return A().toast('Pilih nama karyawan dulu', 'err');
-      if (!f.jenis.value) return A().toast('Pilih jenis APD', 'err');
+      const items = dipilih(); if (!items.length) return A().toast('Centang minimal satu APD yang rusak/hilang', 'err');
       if (kej() === 'rusak' && !foto.length) return A().toast('Foto kerusakan wajib (minimal 1)', 'err');
       if (ttd.kosong()) return A().toast('Tanda tangan pembuat wajib', 'err');
       const p = { perangkat_id: dev, client_id: (crypto.randomUUID ? crypto.randomUUID() : dev + '-' + Date.now()), karyawan_id: kar.id, jenis_kejadian: kej(),
-        kejadian_at: dariTglLokal(f.waktu.value), lokasi: f.lokasi.value.trim(), jenis_kode: f.jenis.value, ukuran: f.ukuran.value.trim(), uraian: f.uraian.value.trim(),
+        kejadian_at: dariTglLokal(f.waktu.value), lokasi: f.lokasi.value.trim(), items: items.map(x => ({ jenis_kode: x.jenis_kode, ukuran: x.ukuran })), uraian: f.uraian.value.trim(),
         sketsa: kej() === 'rusak' ? marks : [], foto, ttd: ttd.data() };
       A().busy(b, true, 'Mengirim…');
       try {
         const r = await A().q(A().sb.rpc('apd_ba_kirim', { p }));
-        const apdNm = f.jenis.selectedOptions[0].text;
+        const apdNm = items.map(x => x.nama).join(', ');
         const rw = ls.get('apd_ba_saya', []); rw.push({ nomor: r.nomor, token: r.token, nama: kar.nama, apd: apdNm, at: new Date().toISOString() }); ls.set('apd_ba_saya', rw.slice(-20));
         $('.pub-main').innerHTML = '<div class="note ok"><b>BA ' + esc(r.nomor) + ' terkirim.</b><br>' + esc(kar.nama) + ' · ' + esc(apdNm) + ' ' + kej() + '.</div>' +
           '<h3>Langkah berikutnya: minta persetujuan atasan</h3><p>Kirim tautan ini ke <b>atasan langsung</b>. Atasan membuka tautan di HP-nya, mengisi nama & jabatan, lalu tanda tangan. Setelah itu BA diteruskan ke SPV SHE.</p>' +
@@ -152,8 +161,9 @@
       '<tr><th>Kejadian</th><td><b>' + (b.jenis_kejadian === 'hilang' ? 'KEHILANGAN' : 'KERUSAKAN') + '</b> — ' + hari(b.kejadian_at) + ', ' + tglPanjang(b.kejadian_at) + ' · ' + jamWib(b.kejadian_at) + '</td></tr>' +
       '<tr><th>Lokasi</th><td>' + esc(b.lokasi) + '</td></tr>' +
       '<tr><th>Nama</th><td>' + esc(b.nama) + '</td></tr><tr><th>Jabatan</th><td>' + esc(b.jabatan || '-') + (b.departemen ? ' · ' + esc(b.departemen) : '') + (b.perusahaan ? ' · ' + esc(b.perusahaan) : '') + '</td></tr>' +
-      '<tr><th>NIK</th><td>' + esc(b.nik || '-') + '</td></tr><tr><th>Jenis APD</th><td>' + esc(b.apd || b.jenis_kode) + '</td></tr><tr><th>Ukuran APD</th><td>' + esc(b.ukuran || '-') + '</td></tr>' +
-      '<tr><th>Tgl terakhir terima APD</th><td>' + (b.tgl_terakhir_terima ? tgl(b.tgl_terakhir_terima) : '-') + '</td></tr></table>' +
+      '<tr><th>NIK</th><td>' + esc(b.nik || '-') + '</td></tr></table>' +
+      '<table class="tbl ba-item"><thead><tr><th>Jenis APD</th><th>Ukuran</th><th>Tgl terakhir terima</th>' + (b.status === 'disetujui' ? '<th>Pengganti</th>' : '') + '</tr></thead><tbody>' +
+      (b.items || []).map(i => '<tr><td>' + esc(i.nama || i.jenis_kode) + '</td><td>' + esc(i.ukuran || '-') + '</td><td>' + (i.tgl_terakhir_terima ? tgl(i.tgl_terakhir_terima) : '-') + '</td>' + (b.status === 'disetujui' ? '<td>' + (i.diganti_at ? 'sudah ' + tgl(i.diganti_at) : '<b>belum</b>') + '</td>' : '') + '</tr>').join('') + '</tbody></table>' +
       '<h4>Uraian kejadian</h4><p class="ba-uraian">' + esc(b.uraian) + '</p>' +
       (b.jenis_kejadian === 'rusak' ? '<h4>Sketsa kerusakan</h4>' + sketsaHTML(b.sketsa || [], false) : '') +
       (fotos.length ? '<h4>Foto</h4><div class="ba-foto">' + fotos.map(x => '<a href="' + x.data + '" target="_blank" rel="noopener"><img src="' + x.data + '" alt="Foto kerusakan"></a>').join('') + '</div>' : '');
@@ -216,7 +226,7 @@
 
   async function viewDaftarBA(v, params) {
     const st = params.get('st') ?? 'proses';
-    let qy = A().sb.from('apd_ba').select('id,nomor,nama,jabatan,perusahaan,jenis_kejadian,jenis_kode,kejadian_at,status,atasan_nama,diganti_at,created_at').order('created_at', { ascending: false }).limit(300);
+    let qy = A().sb.from('apd_ba').select('id,nomor,nama,jabatan,perusahaan,jenis_kejadian,jenis_kode,kejadian_at,status,atasan_nama,diganti_at,created_at,apd_ba_item(jenis_kode)').order('created_at', { ascending: false }).limit(300);
     if (st === 'proses') qy = qy.in('status', ['menunggu_atasan', 'menunggu_she']); else if (st === 'ganti') qy = qy.eq('status', 'disetujui').is('diganti_at', null); else if (st) qy = qy.eq('status', st);
     const [rows, jenis] = await Promise.all([A().q(qy), jenisList()]);
     const nmJ = k => (jenis.find(j => j.kode === k) || {}).nama || k;
@@ -224,7 +234,7 @@
     v.innerHTML = '<div class="page-head"><div><h1>APD</h1><div class="muted">BA kerusakan/kehilangan (SHE-FO-003): karyawan isi tanpa akun → atasan setuju lewat tautan → SPV SHE.</div></div>' +
       '<div class="actions"><button class="btn" id="bagi">Bagikan link form BA</button></div></div>' + tabs('ba') +
       '<div class="filters"><select id="fst">' + [['proses', 'Dalam proses'], ['menunggu_atasan', 'Menunggu atasan'], ['menunggu_she', 'Menunggu SPV SHE'], ['ganti', 'Disetujui — APD belum diganti'], ['disetujui', 'Disetujui'], ['ditolak', 'Ditolak'], ['', 'Semua']].map(([k, t]) => '<option value="' + k + '"' + (k === st ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></div>' +
-      (rows.length ? '<div class="apd-list">' + rows.map(r => '<a class="row" href="#/apd/ba/' + r.id + '"><div><b>' + esc(r.nama) + '</b> · ' + esc(nmJ(r.jenis_kode)) + ' <span class="muted">' + (r.jenis_kejadian === 'hilang' ? 'hilang' : 'rusak') + '</span>' +
+      (rows.length ? '<div class="apd-list">' + rows.map(r => '<a class="row" href="#/apd/ba/' + r.id + '"><div><b>' + esc(r.nama) + '</b> · ' + esc((r.apd_ba_item || [{ jenis_kode: r.jenis_kode }]).map(i => nmJ(i.jenis_kode)).join(', ')) + ' <span class="muted">' + (r.jenis_kejadian === 'hilang' ? 'hilang' : 'rusak') + '</span>' +
         '<small>' + esc(r.nomor) + ' · ' + esc(r.jabatan || '') + (r.perusahaan ? ' · ' + esc(r.perusahaan) : '') + ' · kejadian ' + tgl(r.kejadian_at) + (r.atasan_nama ? ' · atasan ' + esc(r.atasan_nama) : '') + '</small></div>' +
         '<div>' + stBadge(r.status) + (r.status === 'disetujui' ? (r.diganti_at ? ' <span class="badge ok">sudah diganti</span>' : ' <span class="badge warn">perlu diganti</span>') : '') + '</div></a>').join('') + '</div>'
         : '<div class="empty">Tidak ada BA pada filter ini.</div>');
@@ -238,9 +248,12 @@
   }
 
   async function viewBADetail(v, id, params) {
-    const [[b], file, jenis] = await Promise.all([A().q(A().sb.from('apd_ba').select('*').eq('id', id)), A().q(A().sb.from('apd_ba_file').select('jenis,urut,data').eq('ba_id', id).order('urut')), jenisList()]);
+    const [[b], file, jenis, items] = await Promise.all([A().q(A().sb.from('apd_ba').select('*').eq('id', id)), A().q(A().sb.from('apd_ba_file').select('jenis,urut,data').eq('ba_id', id).order('urut')), jenisList(),
+      A().q(A().sb.from('apd_ba_item').select('jenis_kode,ukuran,tgl_terakhir_terima,diganti_at').eq('ba_id', id))]);
     if (!b) { v.innerHTML = '<div class="empty">BA tidak ditemukan.</div>'; return; }
-    b.apd = (jenis.find(j => j.kode === b.jenis_kode) || {}).nama || b.jenis_kode;
+    const nmJ = k => (jenis.find(j => j.kode === k) || {}).nama || k;
+    b.items = items.map(i => ({ ...i, nama: nmJ(i.jenis_kode) })).sort((x, y) => (jenis.findIndex(j => j.kode === x.jenis_kode)) - (jenis.findIndex(j => j.kode === y.jenis_kode)));
+    b.apd = b.items.map(i => i.nama).join(', ') || nmJ(b.jenis_kode);
     if (params.get('cetak')) return cetakBA(v, b, file);
     const ttd = k => (file.find(x => x.jenis === k) || {}).data;
     v.innerHTML = '<div class="page-head"><div><a href="#/apd/ba" class="back">‹ BA APD</a><h1>BA ' + (b.jenis_kejadian === 'hilang' ? 'Kehilangan' : 'Kerusakan') + ' APD</h1><div class="head-badges">' + stBadge(b.status) +
@@ -258,7 +271,7 @@
         (b.status === 'menunggu_she' && bolehSetuju() ? '<form id="fshe" class="form"><h4>Keputusan SPV SHE</h4><label class="lbl">Catatan <small class="muted">(wajib bila menolak)</small><textarea name="catatan" rows="2"></textarea></label><div class="lbl">Tanda tangan SPV SHE <small class="muted">(opsional, untuk cetak)</small></div><div id="ttdshe"></div>' +
           '<div class="actions"><button class="btn primary" value="setuju">✓ Setujui — APD boleh diganti</button><button class="btn danger" value="tolak">Tolak</button></div></form>'
           : b.status === 'menunggu_she' ? '<div class="note">Menunggu persetujuan SPV SHE.</div>' : '') +
-        (b.status === 'disetujui' && !b.diganti_at ? '<div class="actions"><a class="btn primary" href="#/apd/k/' + b.karyawan_id + '?serah=' + b.jenis_kode + '">Catat penyerahan APD pengganti</a></div>' : '') +
+        (b.status === 'disetujui' && !b.diganti_at ? '<div class="actions"><a class="btn primary" href="#/apd/k/' + b.karyawan_id + '?serah=' + b.items.filter(i => !i.diganti_at).map(i => i.jenis_kode).join(',') + '">Catat penyerahan APD pengganti</a></div>' : '') +
       '</div>' +
       '<div class="box small muted">Dikirim ' + tgl(b.created_at) + ' ' + jamWib(b.created_at) + (b.ip ? ' · IP ' + esc(b.ip) : '') + (b.perangkat_id ? ' · perangkat ' + esc(b.perangkat_id.slice(0, 8)) : '') +
         (b.atasan_at ? '<br>Atasan ' + tgl(b.atasan_at) + ' ' + jamWib(b.atasan_at) + (b.atasan_ip ? ' · IP ' + esc(b.atasan_ip) : '') + (b.atasan_perangkat ? ' · perangkat ' + esc(b.atasan_perangkat.slice(0, 8)) : '') : '') + '</div>';
@@ -287,14 +300,16 @@
       '<div class="ba-kotak"><table class="ba-isi">' +
         baris('Pada Hari', hari(b.kejadian_at) + ' &nbsp; Tgl/Bln/Thn : ' + tglPanjang(b.kejadian_at) + ' &nbsp; Waktu : ' + jamWib(b.kejadian_at)) + baris('Lokasi', esc(b.lokasi)) +
         baris('Nama', esc(b.nama)) + baris('Jabatan', esc(b.jabatan || '-') + (b.departemen ? ' / ' + esc(b.departemen) : '')) + baris('NIK', esc(b.nik || '-')) +
-        baris('Jenis APD', esc(b.apd) + ' (' + (b.jenis_kejadian === 'hilang' ? 'hilang' : 'rusak') + ')') + baris('Ukuran APD', esc(b.ukuran || '-')) + baris('Tgl Terakhir terima APD', b.tgl_terakhir_terima ? tglPanjang(b.tgl_terakhir_terima) : '-') +
+        baris('Jenis APD', esc(b.apd) + ' (' + (b.jenis_kejadian === 'hilang' ? 'hilang' : 'rusak') + ')') +
+        baris('Ukuran APD', b.items.map(i => esc(i.nama) + ': ' + esc(i.ukuran || '-')).join('; ')) +
+        baris('Tgl Terakhir terima APD', b.items.map(i => esc(i.nama) + ': ' + (i.tgl_terakhir_terima ? tglPanjang(i.tgl_terakhir_terima) : '-')).join('; ')) +
       '</table><div class="ba-urai"><b>Uraian Kejadian :</b><p>' + esc(b.uraian) + '</p></div></div>' +
       '<div class="ba-sk"><b>Sketsa kerusakan APD (beri tanda bagian APD yang rusak) :</b>' + sketsaHTML(b.jenis_kejadian === 'rusak' ? (b.sketsa || []) : [], false) + '</div>' +
       '<p class="ba-penutup">Demikian berita acara kerusakan/kehilangan APD ini dibuat dengan sebenar-benarnya untuk digunakan sesuai keperluan. Atas perhatian dan kerjasamanya diucapkan terima kasih.</p>' +
       '<p>Muara Teweh, ' + tglPanjang(b.created_at) + '</p>' +
       '<div class="ttd3 cetak">' + kotakTtd('Dibuat Oleh,', 'Bersangkutan', b.nama, ttd('ttd_pembuat')) + kotakTtd('Disetujui oleh,', 'Section Head ybs', b.atasan_nama, ttd('ttd_atasan')) +
         kotakTtd('Mengetahui,', 'SHE Section', b.she_nama, ttd('ttd_she')) + '</div></section>' +
-      (fotos.length ? '<section class="ba-hal"><header class="ba-kop"><img src="img/pkg-logo-teks.png" alt=""><div><h2>FOTO ' + (b.jenis_kejadian === 'hilang' ? 'KEHILANGAN' : 'KERUSAKAN') + ' ' + esc(b.apd.toUpperCase()) + '</h2><div class="small">Lampiran BA ' + esc(b.nomor) + '</div></div></header>' +
+      (fotos.length ? '<section class="ba-hal"><header class="ba-kop"><img src="img/pkg-logo-teks.png" alt=""><div><h2>FOTO ' + (b.jenis_kejadian === 'hilang' ? 'KEHILANGAN' : 'KERUSAKAN') + ' APD</h2><div class="small">Lampiran BA ' + esc(b.nomor) + '</div></div></header>' +
         fotos.map(x => '<div class="ba-lamp"><img src="' + x.data + '" alt=""></div>').join('') + '</section>' : '') + '</div>';
   }
 
@@ -340,7 +355,7 @@
     const [[k], peg, bas, jenis] = await Promise.all([
       A().q(A().sb.from('v_apd_karyawan').select('*').eq('id', id)),
       A().q(A().sb.from('apd_pegangan').select('id,jenis_kode,ukuran,tgl_terima,jatuh_tempo,status,sumber,catatan,ba_id').eq('karyawan_id', id).order('tgl_terima', { ascending: false })),
-      A().q(A().sb.from('apd_ba').select('id,nomor,jenis_kode,jenis_kejadian,status,diganti_at,created_at').eq('karyawan_id', id).order('created_at', { ascending: false })),
+      A().q(A().sb.from('apd_ba').select('id,nomor,jenis_kode,jenis_kejadian,status,diganti_at,created_at,apd_ba_item(jenis_kode,diganti_at)').eq('karyawan_id', id).order('created_at', { ascending: false })),
       jenisList()]);
     if (!k) { v.innerHTML = '<div class="empty">Karyawan tidak ditemukan / bukan karyawan internal.</div>'; return; }
     const nmJ = kd => (jenis.find(j => j.kode === kd) || {}).nama || kd;
@@ -348,14 +363,14 @@
     v.innerHTML = '<div class="page-head"><div><a href="#/apd/karyawan" class="back">‹ APD karyawan</a><h1>' + esc(k.nama) + '</h1><div class="muted">' + esc([k.npk ? 'NPK ' + k.npk : null, k.jabatan, k.departemen, k.perusahaan].filter(Boolean).join(' · ')) + '</div></div></div>' +
       '<div class="box"><h3>APD saat ini</h3><div class="apd-chips besar">' + jenis.map(j => chip(j, (k.apd || {})[j.kode])).join('') + '</div></div>' +
       '<div class="box"><h3>Catat penyerahan APD</h3><form id="fserah" class="form"><div class="serah-grid">' + jenis.map(j => {
-        const a = (k.apd || {})[j.kode], s = a && a.st === 'dipakai' ? sisaHari(a.jt) : null, ba = bas.find(x => x.jenis_kode === j.kode && x.status === 'disetujui' && !x.diganti_at);
+        const a = (k.apd || {})[j.kode], s = a && a.st === 'dipakai' ? sisaHari(a.jt) : null, ba = bas.find(x => x.status === 'disetujui' && (x.apd_ba_item || []).some(i => i.jenis_kode === j.kode && !i.diganti_at));
         const ket = j.habis_pakai ? 'habis pakai' : !a ? 'belum pernah' : ba ? 'BA ' + ba.nomor + ' disetujui' : a.st !== 'dipakai' ? a.st : s < 0 ? 'jatuh tempo lewat' : 'belum waktunya (s/d ' + tgl(a.jt) + ')';
         const boleh = j.habis_pakai || !a || ba || a.st !== 'dipakai' || s === null || s <= 0;
-        return '<label class="serah-it' + (boleh ? '' : ' redup') + '"><input type="checkbox" name="j" value="' + j.kode + '"' + (params.get('serah') === j.kode ? ' checked' : '') + '> <b>' + esc(j.nama) + '</b><small>' + esc(ket) + '</small>' +
+        return '<label class="serah-it' + (boleh ? '' : ' redup') + '"><input type="checkbox" name="j" value="' + j.kode + '"' + ((params.get('serah') || '').split(',').includes(j.kode) ? ' checked' : '') + '> <b>' + esc(j.nama) + '</b><small>' + esc(ket) + '</small>' +
           '<input name="uk_' + j.kode + '" placeholder="ukuran" value="' + esc(a && a.uk && a.uk !== '-' ? a.uk : '') + '"></label>'; }).join('') + '</div>' +
         '<div class="grid2"><label class="lbl">Tanggal penyerahan<input type="date" name="tgl" value="' + new Date().toISOString().slice(0, 10) + '" max="' + new Date().toISOString().slice(0, 10) + '"></label><label class="lbl">Catatan<input name="catatan" placeholder="opsional"></label></div>' +
         '<p class="small muted">Sebelum jatuh tempo, penggantian hanya bisa bila ada BA kerusakan/kehilangan yang sudah disetujui SPV SHE.</p><div class="actions"><button class="btn primary">Simpan penyerahan</button></div></form></div>' +
-      (bas.length ? '<div class="box"><h3>Berita acara</h3><div class="apd-list">' + bas.map(x => '<a class="row" href="#/apd/ba/' + x.id + '"><div><b>' + esc(x.nomor) + '</b> · ' + esc(nmJ(x.jenis_kode)) + ' ' + x.jenis_kejadian + '<small>' + tgl(x.created_at) + '</small></div><div>' + stBadge(x.status) + '</div></a>').join('') + '</div></div>' : '') +
+      (bas.length ? '<div class="box"><h3>Berita acara</h3><div class="apd-list">' + bas.map(x => '<a class="row" href="#/apd/ba/' + x.id + '"><div><b>' + esc(x.nomor) + '</b> · ' + esc((x.apd_ba_item || [{ jenis_kode: x.jenis_kode }]).map(i => nmJ(i.jenis_kode)).join(', ')) + ' ' + x.jenis_kejadian + '<small>' + tgl(x.created_at) + '</small></div><div>' + stBadge(x.status) + '</div></a>').join('') + '</div></div>' : '') +
       '<div class="box"><h3>Riwayat penyerahan</h3>' + (peg.length ? '<table class="tbl"><thead><tr><th>APD</th><th>Ukuran</th><th>Terima</th><th>Jatuh tempo</th><th>Status</th><th>Sumber</th></tr></thead><tbody>' +
         peg.map(p => '<tr><td>' + esc(nmJ(p.jenis_kode)) + '</td><td>' + esc(p.ukuran || '-') + '</td><td>' + tgl(p.tgl_terima) + '</td><td>' + (p.jatuh_tempo ? tgl(p.jatuh_tempo) : '-') + '</td><td>' + (STP[p.status] || p.status) + '</td><td class="small muted">' + (p.sumber === 'impor_excel' ? 'Excel 2026' : 'aplikasi') + (p.catatan ? ' · ' + esc(p.catatan) : '') + '</td></tr>').join('') + '</tbody></table>' : '<p class="muted">Belum ada riwayat.</p>') + '</div>';
     $('#fserah').onsubmit = async e => {

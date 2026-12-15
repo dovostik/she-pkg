@@ -49,7 +49,7 @@
   }
 
   /* ---------- kamera langsung + stempel ---------- */
-  function kamera(stempelBaris) {
+  function kamera(stempelBaris, teksInfo) {
     return new Promise(async res => {
       const m = A().modal('<div class="cam"><div class="cam-view"><video playsinline muted autoplay></video></div><div class="cam-info small"></div>' +
         '<div class="actions"><button class="btn primary" data-jepret>📷 Ambil foto</button><button class="btn ghost" data-x>Batal</button></div></div>');
@@ -62,7 +62,7 @@
       try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } }, audio: false }); }
       catch (e) { info.textContent = 'Kamera tidak bisa dibuka (' + (e.name || e) + '). Izinkan Kamera untuk aplikasi ini.'; btn.disabled = true; return; }
       const v = $('video', m); v.srcObject = stream; try { await v.play(); } catch (e) { }
-      info.textContent = 'Foto otomatis diberi stempel waktu & GPS.';
+      info.textContent = teksInfo || 'Foto otomatis diberi stempel waktu & GPS.';
       btn.onclick = () => {
         const w = v.videoWidth, h = v.videoHeight; if (!w) return;
         const s = Math.min(1, 1600 / Math.max(w, h)); const c = document.createElement('canvas'); c.width = Math.round(w * s); c.height = Math.round(h * s);
@@ -472,5 +472,5 @@
       try { await q(sb.from('area').insert({ nama: f.nama.value.trim(), kode: f.kode.value.trim().toUpperCase(), jenis: f.jenis.value, perusahaan_id: f.per.value ? +f.per.value : null, aktif: true, urut: 100 })); A().toast('Area ditambahkan'); A().route(); } catch (er) { A().toast(A().errMsg(er), 'err'); } };
   }
 
-  window.Hazard = { view, kirimAntrian, viewPublik, kirimAntrianPublik, idPerangkat, infoPerangkat };
+  window.Hazard = { view, kirimAntrian, viewPublik, kirimAntrianPublik, idPerangkat, infoPerangkat, kamera };
 })();
