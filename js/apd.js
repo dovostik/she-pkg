@@ -550,5 +550,5 @@
     };
   }
 
-  window.Apd = { viewPublik, viewAtasan, view, viewMintaPublik, viewMintaStatus };
+  window.Apd = { viewPublik, viewAtasan, view, viewMintaPublik, viewMintaStatus, padTtd, kecilkan, idHP, pubWrap };
 })();
