@@ -43,10 +43,50 @@
   const sebelum = (seri, k, mode) => mode === 'ytd' ? null : +(seri[seri.length - 2] || {})[k] || 0;
   const delta = (a, b) => b == null ? '' : a === b ? 'sama dengan periode lalu' : (a > b ? '▲ ' : '▼ ') + fmt(Math.abs(a - b)) + ' dari periode lalu';
 
+
+  /* ---------- insiden (investigasi) ---------- */
+  const lihatInsiden = () => A().isShe() || A().role() === 'viewer';
+  const KOL_INS = 'id,nomor,tgl,jam,status,jenis_insiden,nilai_risiko,lokasi_tipe,lokasi,unit,judul,waktu,pelaku_nama,pelaku_perusahaan,pelaku_kat_jabatan,lap_cedera,alat:lap->alat,sebab:lap->sebab,tindakan:lap->tindakan,kerusakan:lap->kerusakan,cedera:lap->cedera';
+  async function muatInsiden(dari, sampai) {
+    if (!lihatInsiden() || !window.Inv) return null;
+    try { return await A().q(A().sb.from('investigasi').select(KOL_INS).gte('tgl', dari).lte('tgl', sampai).neq('status', 'batal').order('tgl').limit(2000)); } catch (e) { return null; }
+  }
+  const CEDERA = ['first_aid', 'medical', 'lti', 'fatal'];
+  const biayaIns = x => (x.kerusakan || []).reduce((a, k) => a + (+k.biaya || 0), 0) + (+(x.cedera || {}).biaya || 0);
+  function isiSeriInsiden(seri, ins) {
+    const t = seri.map(s => s.t);
+    seri.forEach(s => { s.ins = 0; s.ins_nm = 0; s.ins_pd = 0; s.ins_cd = 0; });
+    ins.forEach(x => { let i = t.length - 1; while (i > 0 && x.tgl < t[i]) i--; const s = seri[i]; if (!s) return;
+      s.ins++; if (x.jenis_insiden === 'nearmiss') s.ins_nm++; else if (x.jenis_insiden === 'property_damage') s.ins_pd++; else if (CEDERA.includes(x.jenis_insiden)) s.ins_cd++; });
+  }
+  const hitung = (rows, fk) => { const m = {}; rows.forEach(x => [].concat(fk(x)).filter(k => k != null && k !== '').forEach(k => { m[k] = (m[k] || 0) + 1; })); return Object.entries(m).map(([k, n]) => ({ k, n })).sort((a, b) => b.n - a.n); };
+  const labelSebab = s => { const S = Inv.SEBAB[s.kat]; return S ? (S[2][s.no - 1] || '?') + (s.lain ? ': ' + s.lain : '') : '?'; };
+  function rekapInsiden(ins) {
+    const tdk = ins.flatMap(x => (x.tindakan || []).map(t => Object.assign({ nomor: x.nomor }, t)));
+    const hari = new Date(Date.now() + 7 * 36e5).toISOString().slice(0, 10);
+    return {
+      total: ins.length, nm: ins.filter(x => x.jenis_insiden === 'nearmiss').length, pd: ins.filter(x => x.jenis_insiden === 'property_damage').length,
+      cedera: ins.filter(x => CEDERA.includes(x.jenis_insiden)).length, lti: ins.filter(x => ['lti', 'fatal'].includes(x.jenis_insiden)).length,
+      biaya: ins.reduce((a, x) => a + biayaIns(x), 0),
+      proses: ins.filter(x => x.status !== 'selesai').length, selesai: ins.filter(x => x.status === 'selesai').length,
+      tdk_open: tdk.filter(t => !t.selesai).length, tdk_telat: tdk.filter(t => !t.selesai && t.batas && t.batas < hari).length, tdk_total: tdk.length,
+      jenis: hitung(ins, x => Inv.JENIS[x.jenis_insiden] || x.jenis_insiden),
+      risiko: ['AA', 'A', 'B', 'C'].map(k => ({ k: 'Risiko ' + k, n: ins.filter(x => x.nilai_risiko === k).length })).filter(x => x.n),
+      tempat: hitung(ins, x => (Inv.TEMPAT.find(t => t[0] === x.lokasi_tipe) || [, 'Belum diisi'])[1]),
+      waktu: hitung(ins, x => x.waktu ? x.waktu[0].toUpperCase() + x.waktu.slice(1) : 'Belum diisi'),
+      alat: hitung(ins, x => [...new Set((x.alat || []).map(a => (Inv.ALAT.find(z => z[0] === a.kode) || [, a.kode])[1]))]),
+      perusahaan: hitung(ins, x => x.pelaku_perusahaan || 'Belum diisi'),
+      jabatan: hitung(ins, x => x.pelaku_kat_jabatan || 'Belum diisi'),
+      sebab_l: hitung(ins, x => (x.sebab || []).filter(s => s.kat === 'TB' || s.kat === 'KB').map(labelSebab)).slice(0, 8),
+      sebab_d: hitung(ins, x => (x.sebab || []).filter(s => s.kat === 'FP' || s.kat === 'FK').map(labelSebab)).slice(0, 8),
+      status: hitung(ins, x => Inv.ST[x.status] || x.status)
+    };
+  }
   async function view(v, parts, params) {
     if (!(A().isShe() || ['viewer', 'gudang'].includes(A().role()))) { v.innerHTML = '<div class="empty">Dashboard khusus tim SHE / KTT.</div>'; return; }
     const mode = params.get('m') || 'bulan', r = rentang(mode), bag = params.get('s') || 'semua';
-    const d = await A().q(A().sb.rpc('dashboard_she', { p_dari: r.dari, p_sampai: r.sampai, p_skala: r.skala }));
+    const [d, ins] = await Promise.all([A().q(A().sb.rpc('dashboard_she', { p_dari: r.dari, p_sampai: r.sampai, p_skala: r.skala })), muatInsiden(r.dari, r.sampai)]);
+    if (ins) isiSeriInsiden(d.seri, ins);
     const S = d.seri, sk = d.skala, J = k => jumlah(S, k, mode), P = k => sebelum(S, k, mode);
     const secG = '<section class="dsec"><div class="dsec-h"><h2>Gudang Safety &amp; APD</h2><a class="btn sm ghost no-print" href="#/gudang/laporan?p=' + (mode === 'minggu' ? 'minggu' : mode) + '">Laporan barang keluar</a></div>' +
       '<div class="kpis">' + kpi('Barang keluar · ' + r.kini, fmt(J('keluar')), delta(J('keluar'), P('keluar'))) + kpi('APD diserahkan', fmt(J('apd')), 'lewat menu APD') +
@@ -76,24 +116,50 @@
       '<div class="dgrid"><div class="box"><h3>Hazard dilaporkan & closed (' + esc(r.judul) + ')</h3>' + grafik(S, [{ k: 'hz', t: 'Dilaporkan', w: WARNA.c }, { k: 'hz_closed', t: 'Closed', w: WARNA.b }], sk) + '</div>' +
         '<div class="box"><h3>Per tingkat risiko (' + esc(r.judul) + ')</h3>' + batangH([...RS, 'belum'].filter(k => (d.hazard.per_risiko || {})[k]).map(k => ({ k: k === 'belum' ? 'belum diverifikasi' : k, n: d.hazard.per_risiko[k] })), 'k', 'n', WARNA.c) + '</div>' +
         '<div class="box"><h3>Per area (' + esc(r.judul) + ')</h3>' + (d.hazard.per_area.length ? '<table class="tbl"><thead><tr><th>Area</th><th>Temuan</th><th>Closed</th></tr></thead><tbody>' + d.hazard.per_area.map(x => '<tr><td>' + esc(x.nama) + '</td><td>' + x.n + '</td><td>' + x.closed + '</td></tr>').join('') + '</tbody></table>' : '<p class="muted small">Belum ada hazard pada periode ini.</p>') + '</div></div></section>';
+    let secI = '';
+    if (ins) { const R = rekapInsiden(ins), Ji = k => mode === 'ytd' ? d.seri.reduce((a, s) => a + (s[k] || 0), 0) : (d.seri[d.seri.length - 1] || {})[k] || 0, Pi = k => mode === 'ytd' ? null : (d.seri[d.seri.length - 2] || {})[k] || 0;
+      secI = '<section class="dsec"><div class="dsec-h"><h2>Insiden</h2><span class="no-print"><a class="btn sm ghost" href="#/insiden">Daftar insiden</a> <a class="btn sm ghost" href="#/dashboard/laporan?jenis=insiden&m=' + mode + '">Laporan insiden</a></span></div>' +
+        '<div class="kpis">' + kpi('Insiden · ' + r.kini, fmt(Ji('ins')), delta(Ji('ins'), Pi('ins')), Ji('ins') ? 'warn' : '') + kpi('Total ' + r.judul.toLowerCase(), fmt(R.total), 'Near miss ' + R.nm + ' · PD ' + R.pd + ' · cedera ' + R.cedera) +
+          kpi('LTI / fatal', fmt(R.lti), 'dalam ' + r.judul.toLowerCase(), R.lti ? 'warn' : '') + kpi('Perkiraan biaya', 'Rp ' + fmt(R.biaya), 'kerusakan + cedera') +
+          kpi('Investigasi berjalan', fmt(R.proses), R.selesai + ' selesai disetujui KTT') + kpi('Tindakan perbaikan terbuka', fmt(R.tdk_open), R.tdk_telat ? '<span class="err">' + R.tdk_telat + ' lewat batas waktu</span>' : 'dari ' + R.tdk_total + ' tindakan', R.tdk_telat ? 'warn' : '') + '</div>' +
+        '<div class="dgrid"><div class="box"><h3>Jumlah insiden (' + esc(r.judul) + ')</h3>' + grafik(d.seri, [{ k: 'ins_pd', t: 'Property damage', w: WARNA.a }, { k: 'ins_cd', t: 'Cedera (FA/MTI/LTI/fatal)', w: WARNA.d }, { k: 'ins_nm', t: 'Near miss', w: WARNA.c }, { k: 'ins', t: 'Total', w: '#344054', garis: 1 }], sk) + '</div>' +
+          '<div class="box"><h3>Jenis insiden</h3>' + batangH(R.jenis, 'k', 'n', WARNA.d) + '<h3 style="margin-top:.8rem">Nilai risiko</h3>' + batangH(R.risiko, 'k', 'n', WARNA.c) + '</div>' +
+          '<div class="box"><h3>Tempat kejadian</h3>' + batangH(R.tempat, 'k', 'n') + '<h3 style="margin-top:.8rem">Waktu (shift)</h3>' + batangH(R.waktu, 'k', 'n', WARNA.e) + '</div>' +
+          '<div class="box"><h3>Alat terlibat</h3>' + batangH(R.alat, 'k', 'n', WARNA.a) + '<h3 style="margin-top:.8rem">Kategori jabatan pelaku</h3>' + batangH(R.jabatan, 'k', 'n', WARNA.e) + '</div>' +
+          '<div class="box"><h3>Per perusahaan pelaku</h3>' + batangH(R.perusahaan, 'k', 'n', WARNA.b) + '<h3 style="margin-top:.8rem">Status investigasi</h3>' + batangH(R.status, 'k', 'n', '#667085') + '</div>' +
+          '<div class="box"><h3>Sebab langsung terbanyak</h3>' + batangH(R.sebab_l, 'k', 'n', WARNA.d) + '<h3 style="margin-top:.8rem">Sebab dasar terbanyak</h3>' + batangH(R.sebab_d, 'k', 'n', WARNA.c) + '</div></div></section>'; }
     v.innerHTML = '<div class="page-head"><div><h1>Dashboard SHE</h1><div class="muted">' + esc(r.judul) + ' · ' + tgl(d.dari) + ' s/d ' + tgl(d.sampai) + '</div></div>' +
       '<div class="actions no-print"><button class="btn ghost" onclick="window.print()">🖨 Cetak</button></div></div>' +
       '<div class="print-only lap-kop"><img src="img/pkg-logo-teks.png" alt=""><div><b>DASHBOARD SHE — PADANG KARUNIA GROUP</b><br>' + esc(r.judul) + ' · ' + tgl(d.dari) + ' s/d ' + tgl(d.sampai) + '</div></div>' +
       '<div class="seg-tab no-print">' + [['minggu', 'Mingguan'], ['bulan', 'Bulanan'], ['ytd', 'Year to date']].map(([k, t]) => '<a href="#/dashboard?m=' + k + '&s=' + bag + '" class="' + (k === mode ? 'on' : '') + '">' + t + '</a>').join('') +
-        '<span class="sep"></span>' + [['semua', 'Semua'], ['gudang', 'Gudang & APD'], ['mp', 'Mine Permit'], ['hazard', 'Hazard']].map(([k, t]) => '<a href="#/dashboard?m=' + mode + '&s=' + k + '" class="' + (k === bag ? 'on' : '') + '">' + t + '</a>').join('') + '</div>' +
-      (bag === 'semua' || bag === 'gudang' ? secG : '') + (bag === 'semua' || bag === 'mp' ? secM : '') + (bag === 'semua' || bag === 'hazard' ? secH : '');
+        '<span class="sep"></span>' + [['semua', 'Semua'], ['insiden', 'Insiden'], ['gudang', 'Gudang & APD'], ['mp', 'Mine Permit'], ['hazard', 'Hazard']].filter(([k]) => k !== 'insiden' || ins).map(([k, t]) => '<a href="#/dashboard?m=' + mode + '&s=' + k + '" class="' + (k === bag ? 'on' : '') + '">' + t + '</a>').join('') + '</div>' +
+      (bag === 'semua' || bag === 'insiden' ? secI : '') + (bag === 'semua' || bag === 'gudang' ? secG : '') + (bag === 'semua' || bag === 'mp' ? secM : '') + (bag === 'semua' || bag === 'hazard' ? secH : '');
   }
 
   /* ---------- laporan Mine Permit & Hazard (cetak + Excel) ---------- */
   async function viewLaporan(v, params) {
-    const jenis = params.get('jenis') === 'hazard' ? 'hazard' : 'mp', mode = params.get('m') || 'bulan', r0 = rentang(mode);
+    const jenis = ['hazard', 'insiden'].includes(params.get('jenis')) ? params.get('jenis') : 'mp', mode = params.get('m') || 'bulan', r0 = rentang(mode);
     const dari = params.get('dari') || (mode === 'minggu' ? (() => { const t = new Date(hariIni() + 'T00:00:00'); t.setDate(t.getDate() - ((t.getDay() + 6) % 7)); return iso(t); })() : mode === 'ytd' ? r0.dari : hariIni().slice(0, 8) + '01');
     const sampai = params.get('sampai') || hariIni();
     const d = await A().q(A().sb.rpc('dashboard_she', { p_dari: dari, p_sampai: sampai, p_skala: (new Date(sampai) - new Date(dari)) / 864e5 > 62 ? 'bulan' : (new Date(sampai) - new Date(dari)) / 864e5 > 14 ? 'minggu' : 'hari' }));
     const sum = k => d.seri.reduce((a, s) => a + (+s[k] || 0), 0);
     const ke = (a, b) => a + 'T00:00:00+07:00', sp = b => b + 'T23:59:59+07:00';
     let isi = '', lembar = [];
-    if (jenis === 'mp') {
+    if (jenis === 'insiden') {
+      const ins = (await muatInsiden(dari, sampai)) || []; isiSeriInsiden(d.seri, ins); const R = rekapInsiden(ins), D = s => s ? new Date(String(s).slice(0, 10) + 'T00:00:00') : '';
+      const alatTxt = x => (x.alat || []).map(a => a.nomor).join(', ');
+      isi = '<div class="kpis">' + kpi('Insiden', fmt(R.total)) + kpi('Near miss', fmt(R.nm)) + kpi('Property damage', fmt(R.pd)) + kpi('Cedera', fmt(R.cedera), 'LTI / fatal ' + R.lti) + kpi('Perkiraan biaya', 'Rp ' + fmt(R.biaya)) + kpi('Tindakan terbuka', fmt(R.tdk_open), R.tdk_telat + ' lewat batas') + '</div>' +
+        '<div class="dgrid"><div class="box"><h3>Grafik</h3>' + grafik(d.seri, [{ k: 'ins_pd', t: 'Property damage', w: WARNA.a }, { k: 'ins_cd', t: 'Cedera', w: WARNA.d }, { k: 'ins_nm', t: 'Near miss', w: WARNA.c }], d.skala) + '</div>' +
+        '<div class="box"><h3>Jenis insiden</h3>' + batangH(R.jenis, 'k', 'n', WARNA.d) + '</div><div class="box"><h3>Sebab langsung terbanyak</h3>' + batangH(R.sebab_l, 'k', 'n', WARNA.d) + '</div><div class="box"><h3>Sebab dasar terbanyak</h3>' + batangH(R.sebab_d, 'k', 'n', WARNA.c) + '</div></div>' +
+        '<div class="box"><h3>Daftar insiden (' + ins.length + ')</h3>' + (ins.length ? '<table class="tbl"><thead><tr><th>Tanggal</th><th>Nomor</th><th>Kejadian</th><th>Jenis</th><th>Pelaku / perusahaan</th><th>Risiko</th><th>Biaya</th><th>Status</th></tr></thead><tbody>' +
+          ins.map(x => '<tr><td>' + tgl(x.tgl) + '</td><td>' + esc(x.nomor) + '</td><td>' + esc(x.judul) + '<br><small class="muted">' + esc(x.lokasi) + '</small></td><td>' + esc(Inv.JENIS[x.jenis_insiden] || '') + '</td><td>' + esc([x.pelaku_nama, x.pelaku_perusahaan].filter(Boolean).join(' / ')) + '</td><td>' + esc(x.nilai_risiko || '-') + '</td><td>' + (biayaIns(x) ? 'Rp ' + fmt(biayaIns(x)) : '-') + '</td><td>' + esc(Inv.ST[x.status] || x.status) + '</td></tr>').join('') + '</tbody></table>' : '<p class="muted">Tidak ada insiden pada periode ini.</p>') + '</div>';
+      const tdk = ins.flatMap(x => (x.tindakan || []).map(t => ({ 'Nomor insiden': x.nomor, 'Tindakan perbaikan': t.uraian, 'PIC': t.pic || '', 'Batas waktu': D(t.batas), 'Tambahan': t.tambahan ? 'ya' : '', 'Selesai': D(t.selesai) })));
+      lembar = [['Insiden', ins.map(x => ({ 'Tanggal': D(x.tgl), 'Jam': x.jam ? String(x.jam).slice(0, 5) : '', 'Nomor': x.nomor, 'Kejadian': x.judul, 'Jenis': Inv.JENIS[x.jenis_insiden] || x.jenis_insiden, 'Lokasi': x.lokasi, 'Tempat': (Inv.TEMPAT.find(t => t[0] === x.lokasi_tipe) || [, ''])[1], 'Waktu': x.waktu || '',
+          'Unit / alat': x.unit || alatTxt(x), 'Pelaku': x.pelaku_nama || '', 'Perusahaan': x.pelaku_perusahaan || '', 'Kategori jabatan': x.pelaku_kat_jabatan || '', 'Nilai risiko': x.nilai_risiko || '', 'Perkiraan biaya': biayaIns(x),
+          'Sebab langsung': (x.sebab || []).filter(s => s.kat === 'TB' || s.kat === 'KB').map(labelSebab).join('; '), 'Sebab dasar': (x.sebab || []).filter(s => s.kat === 'FP' || s.kat === 'FK').map(labelSebab).join('; '), 'Status': Inv.ST[x.status] || x.status }))],
+        ['Tindakan perbaikan', tdk], ['Per jenis', R.jenis.map(x => ({ 'Jenis': x.k, 'Jumlah': x.n }))], ['Per perusahaan', R.perusahaan.map(x => ({ 'Perusahaan': x.k, 'Jumlah': x.n }))],
+        ['Sebab', R.sebab_l.map(x => ({ 'Golongan': 'Sebab langsung', 'Sebab': x.k, 'Jumlah': x.n })).concat(R.sebab_d.map(x => ({ 'Golongan': 'Sebab dasar', 'Sebab': x.k, 'Jumlah': x.n })))]];
+    } else if (jenis === 'mp') {
       const [kp, habis, plg] = await Promise.all([
         A().q(A().sb.from('kimper_pengajuan').select('nomor,jenis,kategori,owner,approved_at,karyawan:karyawan_id(nama,nik,jabatan,perusahaan:perusahaan_id(nama)),kartu:kimper!kimper_pengajuan_kimper_fkey(nomor,berlaku_sampai)').eq('status', 'disetujui').gte('approved_at', ke(dari)).lte('approved_at', sp(sampai)).order('approved_at').limit(2000)),
         A().q(A().sb.from('v_mine_permit').select('nomor,nama,perusahaan,jabatan,owner,kategori,berlaku_sampai,status').gte('berlaku_sampai', dari).lte('berlaku_sampai', sampai).neq('status', 'diganti').order('berlaku_sampai').limit(2000)),
@@ -128,13 +194,13 @@
         ['Per area', d.hazard.per_area.map(x => ({ 'Area': x.nama, 'Temuan': x.n, 'Closed': x.closed }))],
         ['Ringkasan', [{ 'Periode': dari + ' s/d ' + sampai, 'Dilaporkan': sum('hz'), 'Closed': sum('hz_closed'), 'Terbuka saat ini': d.hazard.terbuka, 'Lewat batas': d.hazard.terlambat, 'Rata-rata hari closed': d.hazard.rata_close_hari ?? '' }]]];
     }
-    const judul = jenis === 'mp' ? 'Laporan Mine Permit' : 'Laporan Hazard Report';
+    const judul = jenis === 'mp' ? 'Laporan Mine Permit' : jenis === 'insiden' ? 'Laporan Insiden' : 'Laporan Hazard Report';
     v.innerHTML = '<div class="page-head no-print"><div><a href="#/dashboard?m=' + mode + '" class="back">‹ Dashboard</a><h1>' + judul + '</h1></div><div class="actions"><button class="btn" id="lx">Export Excel</button><button class="btn ghost" onclick="window.print()">🖨 Cetak / PDF</button></div></div>' +
-      '<form class="filters no-print" id="lp"><input type="hidden" name="jenis" value="' + jenis + '"><input type="hidden" name="m" value="' + mode + '"><select id="lpj"><option value="mp"' + (jenis === 'mp' ? ' selected' : '') + '>Mine Permit</option><option value="hazard"' + (jenis === 'hazard' ? ' selected' : '') + '>Hazard</option></select>' +
+      '<form class="filters no-print" id="lp"><input type="hidden" name="jenis" value="' + jenis + '"><input type="hidden" name="m" value="' + mode + '"><select id="lpj"><option value="mp"' + (jenis === 'mp' ? ' selected' : '') + '>Mine Permit</option><option value="hazard"' + (jenis === 'hazard' ? ' selected' : '') + '>Hazard</option>' + (lihatInsiden() ? '<option value="insiden"' + (jenis === 'insiden' ? ' selected' : '') + '>Insiden</option>' : '') + '</select>' +
       '<input type="date" name="dari" value="' + dari + '"><input type="date" name="sampai" value="' + sampai + '" max="' + hariIni() + '"><button class="btn">Tampilkan</button></form>' +
       '<div class="lap-kop"><img src="img/pkg-logo-teks.png" alt=""><div><b>' + judul.toUpperCase() + '</b><br>Padang Karunia Group (PT HM & PT HK) · Site Muara Teweh<br>Periode ' + tgl(dari) + ' s/d ' + tgl(sampai) + ' · dicetak ' + tgl(hariIni()) + '</div></div>' + isi;
     $('#lp').onsubmit = e => { e.preventDefault(); const q = new URLSearchParams([...new FormData(e.target)]); q.set('jenis', $('#lpj').value); location.hash = '#/dashboard/laporan?' + q.toString(); };
-    $('#lx').onclick = async e => { A().busy(e.target, true); try { await window.Gudang.tulisExcel((jenis === 'mp' ? 'Laporan_Mine_Permit_' : 'Laporan_Hazard_') + dari + '_sd_' + sampai, lembar); } catch (er) { A().toast(A().errMsg(er), 'err'); } A().busy(e.target, false); };
+    $('#lx').onclick = async e => { A().busy(e.target, true); try { await window.Gudang.tulisExcel((jenis === 'mp' ? 'Laporan_Mine_Permit_' : jenis === 'insiden' ? 'Laporan_Insiden_' : 'Laporan_Hazard_') + dari + '_sd_' + sampai, lembar); } catch (er) { A().toast(A().errMsg(er), 'err'); } A().busy(e.target, false); };
   }
 
   window.Dash = { view: (v, parts, params) => parts[1] === 'laporan' ? viewLaporan(v, params) : view(v, parts, params) };

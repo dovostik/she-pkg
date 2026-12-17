@@ -40,6 +40,7 @@
   const errMsg = e => { const m = (e && (e.message || e.error_description || e.details)) || String(e); const r = ERR_RAMAH.find(([re]) => re.test(m)); return r ? r[1] : m; };
   async function q(promise) { const r = await promise; if (r.error) throw r.error; return r.data; }
   function busy(btn, on, label) { if (!btn) return; if (on) { btn.dataset.lbl = btn.textContent; btn.textContent = label || 'Memproses…'; btn.disabled = true; } else { btn.textContent = btn.dataset.lbl || btn.textContent; btn.disabled = false; } }
+  const bisaDash = () => isShe() || ['viewer', 'gudang'].includes(role());
   function modal(html) {
     const m = document.createElement('div'); m.className = 'modal';
     m.innerHTML = '<div class="modal-box">' + html + '</div>'; document.body.appendChild(m);
@@ -120,13 +121,13 @@
     } catch (e) { $('#nlist', m).innerHTML = '<div class="empty">' + esc(!navigator.onLine ? 'Butuh sinyal untuk memuat notifikasi.' : errMsg(e)) + '</div>'; }
   }
   function shell() {
-    const nav = [['mp', 'Mine Permit'], ['pengajuan', 'Pengajuan']];
+    const nav = bisaDash() ? [['dashboard', 'Dashboard']] : [];
+    nav.push(['mp', 'Mine Permit'], ['pengajuan', 'Pengajuan']);
     if (isShe()) nav.push(['cetak-antrean', 'Antrean cetak <i class="nbadge" id="antreN"></i>']);
     if (canScan()) nav.push(['scan', 'Scan']);
     nav.push(['pelanggaran', 'Pelanggaran']);
     if (isShe() || role() === 'viewer') nav.push(['insiden', 'Insiden']);
     if (isShe() || role() === 'gudang') nav.push(['apd', 'APD'], ['gudang', 'Gudang <i class="nbadge" id="gudN"></i>']);
-    if (isShe() || ['viewer', 'gudang'].includes(role())) nav.push(['dashboard', 'Dashboard']);
     nav.splice(0, 0, ['hazard', 'Hazard']);
     if (canApprove()) nav.push(['akun', 'Akun']);
     document.body.innerHTML =
@@ -170,10 +171,11 @@
     if (!state.profile || !state.profile.aktif || !state.profile.role) return viewMenunggu();
     if (!$('#view')) shell();
     const h = location.hash.replace(/^#\/?/, ''); const [path, qs] = h.split('?'); const parts = path.split('/'); const params = new URLSearchParams(qs || '');
-    $$('[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === parts[0] || (!parts[0] && a.dataset.nav === 'mp')));
+    $$('[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === parts[0] || (!parts[0] && a.dataset.nav === (bisaDash() ? 'dashboard' : 'mp'))));
     const v = $('#view'); v.innerHTML = '<div class="loading">Memuat…</div>'; window.scrollTo(0, 0);
     if (window.Scan) Scan.stop();
     try {
+      if (!parts[0] && bisaDash()) return await Dash.view(v, ['dashboard'], params);
       if (!parts[0] || parts[0] === 'mp') return await (parts[1] ? viewMPDetail(v, parts[1]) : viewMP(v, params));
       if (parts[0] === 'pengajuan') return await (parts[1] === 'baru' ? viewPengajuanBaru(v, params) : parts[1] ? viewPengajuan(v, parts[1]) : viewPengajuanList(v, params));
       if (parts[0] === 'cetak') return await viewCetak(v, params);

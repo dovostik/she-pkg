@@ -476,5 +476,5 @@
     };
   }
 
-  window.Inv = { viewPublik, viewAtasan: t => viewSetuju(t, 'atasan'), viewKtt: t => viewSetuju(t, 'ktt'), view, laporanHTML };
+  window.Inv = { viewPublik, viewAtasan: t => viewSetuju(t, 'atasan'), viewKtt: t => viewSetuju(t, 'ktt'), view, laporanHTML, SEBAB, JENIS, ST, ALAT, TEMPAT, WAKTU };
 })();
