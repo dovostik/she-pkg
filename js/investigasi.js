@@ -69,6 +69,83 @@
     };
   }
 
+  /* ================= ISIAN TERHUBUNG DATABASE (pilihan & autocomplete) ================= */
+  const KAT_ALAT = { DT: 'DT', WT: 'DT', FT: 'DT', LV: 'SRN', BUS: 'SRN', MTR: 'SRN', TRK: 'SRN', EXCA: 'A2B', DOZER: 'A2B', GRADER: 'A2B', COMP: 'A2B', BHL: 'A2B', WL: 'A2B', CRANE: 'OTH', FORK: 'OTH' };
+  const SHIFT = ['I', 'II'], STATUS_KRY = ['Tetap', 'Kontrak', 'Harian', 'Magang', 'Subkontraktor'], AMLP = ['Alat', 'Material', 'Proses', 'Lingkungan'], DERAJAT = ['Ringan', 'Sedang', 'Berat', 'Total loss'];
+  const shiftDariJam = j => !j ? '' : (+j.slice(0, 2) >= 6 && +j.slice(0, 2) < 18 ? 'I' : 'II');
+  const waktuDariJam = j => { if (!j) return ''; const h = +j.slice(0, 2); return h >= 5 && h < 11 ? 'pagi' : h >= 11 && h < 15 ? 'siang' : h >= 15 && h < 18 ? 'sore' : 'malam'; };
+  const katJabatan = (jab, subkon) => { const j = (jab || '').toLowerCase(); if (subkon) return 'Subkontraktor';
+    return /driver.*(dt|dump|hauling)|dt driver|dump truck/.test(j) ? 'Driver DT' : /driver|sopir|supir/.test(j) ? 'Driver Sarana' : /operator/.test(j) ? 'Operator Alat Berat' : /mekanik|mechanic|helper mek/.test(j) ? 'Mekanik'
+      : /pengawas|supervisor|\bspv\b|foreman|\bgl\b|group leader|pjo|superintend|supt/.test(j) ? 'Pengawas Operasional/PJO' : 'Lain-lain'; };
+  const lamaKerja = t => { if (!t) return ''; const a = new Date(t + 'T00:00:00'), b = new Date(hariIni() + 'T00:00:00'); let m = (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth(); if (b.getDate() < a.getDate()) m--; if (m < 0) return '';
+    return (m >= 12 ? Math.floor(m / 12) + ' Tahun' : '') + (m % 12 ? (m >= 12 ? ' ' : '') + (m % 12) + ' Bulan' : (m < 12 ? '0 Bulan' : '')); };
+  const cache = {};
+  const ambil = (k, f) => cache[k] || (cache[k] = f().catch(e => { delete cache[k]; throw e; }));
+  const uniq = a => [...new Set(a.map(x => (x || '').trim()).filter(Boolean))].sort((x, y) => x.localeCompare(y, 'id'));
+  const DB = {
+    jenisUnit: () => ambil('ju', async () => (A().state.jenisUnit && A().state.jenisUnit.length) ? A().state.jenisUnit : A().q(A().sb.from('kimper_jenis_unit').select('kode,nama').eq('aktif', true).order('urut'))),
+    perusahaan: () => ambil('per', async () => A().q(A().sb.from('perusahaan').select('id,nama,kode').eq('aktif', true).order('nama'))),
+    departemen: () => ambil('dep', async () => uniq((await A().q(A().sb.from('departemen').select('nama').eq('aktif', true))).map(d => d.nama))),
+    jabatan: () => ambil('jab', async () => uniq((await A().q(A().sb.from('karyawan').select('jabatan').not('jabatan', 'is', null).limit(5000))).map(d => d.jabatan))),
+    area: () => ambil('area', async () => A().q(A().sb.from('area').select('id,nama').eq('aktif', true).order('nama'))),
+    lokasi: () => ambil('lok', async () => uniq([...(await DB.area()).map(a => a.nama), ...(await A().q(A().sb.from('investigasi').select('lokasi').limit(1000))).map(x => x.lokasi)])),
+    profil: () => ambil('prof', async () => A().q(A().sb.from('profiles').select('id,nama,jabatan,role').eq('aktif', true)))
+  };
+  const kKaryawan = k => ({ label: k.nama, sub: [k.jabatan, k.perusahaan?.nama || k.perusahaan, k.subkon].filter(Boolean).join(' · '), id: k.id,
+    lain: { karyawan_id: k.id || '', jabatan: k.jabatan || '', perusahaan: (k.perusahaan?.nama || k.perusahaan || '') + (k.subkon ? ' / ' + k.subkon : ''), departemen: k.departemen?.nama || k.departemen || '',
+      lama_kerja: lamaKerja(k.tgl_masuk), kat_jabatan: katJabatan(k.jabatan, k.subkon), status: k.subkon ? 'Subkontraktor' : '' } });
+  const SRC = {
+    karyawan: async q => (await A().q(A().sb.from('karyawan').select('id,nama,jabatan,subkon,tgl_masuk,perusahaan:perusahaan_id(nama),departemen:departemen_id(nama)').ilike('nama', '%' + q + '%').neq('aktif', false).order('nama').limit(12))).map(kKaryawan),
+    orang: async q => { const [k, p] = await Promise.all([SRC.karyawan(q), DB.profil()]); const ql = q.toLowerCase();
+      const pr = p.filter(x => (x.nama || '').toLowerCase().includes(ql)).map(x => ({ label: x.nama, sub: (x.jabatan || x.role) + ' · akun aplikasi', lain: { jabatan: x.jabatan || '' } }));
+      const ada = new Set(k.map(x => x.label.toUpperCase())); return [...pr.filter(x => !ada.has(x.label.toUpperCase())), ...k]; },
+    unit: async q => (await A().q(A().sb.from('unit').select('id,kode,jenis,merk_tipe').ilike('kode', '%' + q.replace(/\s+/g, '%') + '%').order('kode').limit(12))).map(u => ({ label: u.kode, sub: [u.jenis, u.merk_tipe].filter(Boolean).join(' · ') || 'master unit', lain: { jenis: u.jenis || '' } })),
+    jabatan: async q => (await DB.jabatan()).filter(x => x.toLowerCase().includes(q.toLowerCase())).slice(0, 12).map(x => ({ label: x })),
+    perusahaan: async q => (await DB.perusahaan()).filter(x => (x.nama + ' ' + (x.kode || '')).toLowerCase().includes(q.toLowerCase())).map(x => ({ label: x.nama })),
+    departemen: async q => (await DB.departemen()).filter(x => x.toLowerCase().includes(q.toLowerCase())).map(x => ({ label: x })),
+    lokasi: async q => (await DB.lokasi()).filter(x => x.toLowerCase().includes(q.toLowerCase())).slice(0, 12).map(x => ({ label: x }))
+  };
+  const MIN = { karyawan: 3, orang: 2, unit: 1, jabatan: 0, perusahaan: 0, departemen: 0, lokasi: 0 };
+  const DIKENAL = { perusahaan: async v => (await DB.perusahaan()).some(x => x.nama.toUpperCase() === v.toUpperCase()), departemen: async v => (await DB.departemen()).some(x => x.toUpperCase() === v.toUpperCase()),
+    jabatan: async v => (await DB.jabatan()).some(x => x.toUpperCase() === v.toUpperCase()), lokasi: async v => (await DB.lokasi()).some(x => x.toUpperCase() === v.toUpperCase()) };
+  // kotak isian dengan daftar pilihan dari database; memilih mengisi isian lain di baris yang sama (data-f / data-o)
+  function combo(inp, { cari, min = 2, pilih, kenal, tambah, baru }) {
+    if (inp.dataset.cbOk) return; inp.dataset.cbOk = 1; inp.setAttribute('autocomplete', 'off');
+    const wrap = document.createElement('div'); wrap.className = 'cb'; wrap.style.flex = inp.style.flex; inp.parentNode.insertBefore(wrap, inp); wrap.appendChild(inp);
+    const box = document.createElement('div'); box.className = 'cb-list'; box.hidden = true; wrap.appendChild(box);
+    const tanda = document.createElement('small'); tanda.className = 'cb-tanda'; wrap.appendChild(tanda);
+    let items = [], aktif = -1, tm, seq = 0;
+    const status = () => { const v = inp.value.trim(); tanda.textContent = !v || inp.disabled ? '' : inp.dataset.ok ? '✓ dari database' : (baru || 'belum ada di database — periksa ejaan atau pilih dari daftar'); tanda.className = 'cb-tanda ' + (!v ? '' : inp.dataset.ok ? 'ok' : baru ? 'info' : 'warn'); };
+    const render = () => { box.innerHTML = items.length ? items.map((it, i) => '<div class="cb-i' + (i === aktif ? ' on' : '') + '" data-i="' + i + '"><b>' + esc(it.label) + '</b>' + (it.sub ? '<small>' + esc(it.sub) + '</small>' : '') + '</div>').join('') : '<div class="cb-kosong">Tidak ditemukan di database</div>'; box.hidden = false; };
+    const run = async () => { const q = (tambah ? inp.value.split(',').pop() : inp.value).trim(); if (q.length < min) { box.hidden = true; return; } const my = ++seq; let r = []; try { r = await cari(q); } catch (e) { } if (my !== seq || document.activeElement !== inp) return; items = r.slice(0, 15); aktif = -1; render(); };
+    const baris = () => inp.closest('[data-baris]') || inp.closest('.dyn-r') || inp.closest('form');
+    inp.addEventListener('input', () => { delete inp.dataset.ok; const kid = $('[data-f=karyawan_id]', baris()); if (kid && inp.dataset.f === 'nama') kid.value = ''; status(); clearTimeout(tm); tm = setTimeout(run, 180); });
+    inp.addEventListener('focus', () => { if (min === 0) run(); });
+    inp.addEventListener('keydown', e => { if (box.hidden || !items.length) return;
+      if (e.key === 'ArrowDown') { aktif = Math.min(items.length - 1, aktif + 1); render(); e.preventDefault(); } else if (e.key === 'ArrowUp') { aktif = Math.max(0, aktif - 1); render(); e.preventDefault(); }
+      else if (e.key === 'Enter' && aktif >= 0) { ambilItem(items[aktif]); e.preventDefault(); } else if (e.key === 'Escape') box.hidden = true; });
+    box.addEventListener('pointerdown', e => { const d = e.target.closest('[data-i]'); if (d) { e.preventDefault(); ambilItem(items[+d.dataset.i]); } });
+    inp.addEventListener('blur', () => setTimeout(() => { box.hidden = true; status(); }, 200));
+    function ambilItem(it) {
+      if (tambah) { const ps = inp.value.split(',').map(x => x.trim()); ps.pop(); ps.push(it.label); inp.value = ps.filter(Boolean).join(', ') + ', '; } else inp.value = it.label;
+      inp.dataset.ok = 1; box.hidden = true; status();
+      const b = baris(); Object.entries(it.lain || {}).forEach(([k, v]) => { const el = b && (b.querySelector('[data-f="' + k + '"]') || b.querySelector('[data-o="' + k + '"]')); if (!el || el === inp) return;
+        if (el.tagName === 'SELECT') { if (v && [...el.options].some(o => o.value === v)) el.value = v; } else if (v || k === 'karyawan_id') { el.value = v; if (el.dataset.cbOk) { el.dataset.ok = 1; el.dispatchEvent(new Event('cbstatus')); } } });
+      pilih && pilih(it); inp.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    inp.addEventListener('cbstatus', status);
+    if (inp.value.trim()) { if (inp.dataset.ok) status(); else if (kenal) kenal(inp.value.trim()).then(ok => { if (ok) inp.dataset.ok = 1; status(); }).catch(() => { }); else status(); }
+  }
+  // pasang combo ke semua input ber-atribut data-cb di dalam el
+  function pasangCombo(el) {
+    $$('input[data-cb]:not([data-cb-ok])', el).forEach(inp => { const s = inp.dataset.cb;
+      combo(inp, { cari: SRC[s], min: MIN[s] ?? 2, kenal: DIKENAL[s], baru: s === 'unit' ? 'unit baru — otomatis masuk master unit saat disimpan' : null }); });
+  }
+  const opsi = (list, val, kosong) => (kosong ? '<option value="">' + kosong + '</option>' : '') + list.map(x => { const [v, t] = Array.isArray(x) ? x : [x, x]; return '<option value="' + esc(v) + '"' + (String(val ?? '') === String(v) ? ' selected' : '') + '>' + esc(t) + '</option>'; }).join('');
+  const jenisUnitOpsi = (ju, val) => '<option value="">— jenis unit —</option>' + ju.map(j => '<option value="' + j.kode + '"' + (val === j.kode ? ' selected' : '') + '>' + esc(j.kode + ' — ' + j.nama) + '</option>').join('');
+  const alatDariBaris = (jenis, nomor) => ({ jenis, kode: KAT_ALAT[jenis] || 'LAIN', nomor: nomor.toUpperCase().replace(/\s+/g, ' ').trim() });
+  const simpanUnitBaru = async alat => { const rows = alat.filter(a => a.nomor).map(a => ({ kode: a.nomor, jenis: a.jenis || null })); if (!rows.length) return;
+    try { await A().sb.from('unit').upsert(rows, { onConflict: 'kode', ignoreDuplicates: true }); } catch (e) { } };
   /* ================= PUBLIK: Personal Statement ================= */
   async function viewPublik(token) {
     const wrapP = inner => { document.body.innerHTML = P().pubWrap('Personal Statement Insiden', inner); };
@@ -87,14 +164,24 @@
     const saya = ls.get('inv_identitas', {});
     wrapP(info + (kirimSaya.length ? '<div class="note ok">Dari HP ini sudah terkirim: ' + kirimSaya.map(x => esc(x.nama) + ' (' + PERAN[x.peran] + ')').join(', ') + '. Saksi lain silakan mengisi juga.</div>' : '') +
       '<p class="small muted">Tulis apa yang Anda <b>lihat, dengar dan lakukan</b> sendiri, apa adanya. Satu orang satu statement. Pernyataan ini dibaca oleh tim investigasi.</p>' +
-      '<form id="fpis" class="form"><div class="lbl">Peran Anda dalam kejadian</div><div class="seg">' + Object.entries(PERAN).map(([k, t]) => '<label><input type="radio" name="peran" value="' + k + '" required><span>' + t + '</span></label>').join('') + '</div>' +
-      '<div class="grid2"><label class="lbl">Nama lengkap<input name="nama" required minlength="3" autocomplete="name" value="' + esc(saya.nama || '') + '"></label><label class="lbl">Jabatan<input name="jabatan" required value="' + esc(saya.jabatan || '') + '"></label></div>' +
-      '<div class="grid2"><label class="lbl">Perusahaan / departemen<input name="perusahaan" required value="' + esc(saya.perusahaan || '') + '" placeholder="mis. PT ABA / Produksi"></label><label class="lbl">No. HP <small class="muted">(opsional)</small><input name="no_hp" inputmode="tel" value="' + esc(saya.no_hp || '') + '"></label></div>' +
+      (() => { const sudah = new Set((r.sudah || []).map(x => x.toUpperCase())), cal = (r.orang || []).filter(o => o.nama && !sudah.has(o.nama.toUpperCase()));
+        return cal.length ? '<div class="box pis-cepat"><b>Nama Anda sudah dicatat tim SHE?</b> Ketuk nama Anda:<div class="actions">' + cal.map((o, i) => '<button type="button" class="btn sm" data-cepat="' + i + '">' + esc(o.nama) + ' · ' + PERAN[o.peran] + '</button>').join('') + '</div></div>' : ''; })() +
+      '<form id="fpis" class="form" data-baris><div class="lbl">Peran Anda dalam kejadian</div><div class="seg">' + Object.entries(PERAN).map(([k, t]) => '<label><input type="radio" name="peran" value="' + k + '" required><span>' + t + '</span></label>').join('') + '</div>' +
+      '<div class="grid2"><label class="lbl">Nama lengkap <small class="muted">ketik min. 3 huruf lalu pilih</small><input name="nama" data-f="nama" required minlength="3" value="' + esc(saya.nama || '') + '"></label><label class="lbl">Jabatan<input name="jabatan" data-f="jabatan" required value="' + esc(saya.jabatan || '') + '"></label></div>' +
+      '<div class="grid2"><label class="lbl">Perusahaan<input name="perusahaan" data-f="perusahaan" required value="' + esc(saya.perusahaan || '') + '" placeholder="pilih dari daftar"></label><label class="lbl">No. HP <small class="muted">(opsional)</small><input name="no_hp" inputmode="tel" value="' + esc(saya.no_hp || '') + '"></label></div>' +
       '<label class="lbl">Pernyataan (kronologi kejadian)<textarea name="isi" rows="9" required minlength="40" placeholder="Jam berapa, sedang melakukan apa, di mana posisi Anda, apa yang terjadi, apa yang Anda lakukan setelahnya…"></textarea></label>' +
       '<h3>Diagram</h3><p class="small muted">Harap tunjukkan panah Utara pada diagram. Boleh dikosongkan bila tidak bisa menggambar.</p><div id="dg"></div>' +
       '<label class="cek"><input type="checkbox" name="benar" required> Saya menyatakan pernyataan ini benar sesuai yang saya ketahui.</label>' +
       '<div class="lbl">Tanda tangan</div><div id="ttd"></div><div class="actions"><button class="btn primary" id="kirim">Kirim personal statement</button></div></form>');
     const dg = padDiagram($('#dg')), td = P().padTtd($('#ttd')), f = $('#fpis');
+    const cal = (r.orang || []).filter(o => o.nama && !new Set((r.sudah || []).map(x => x.toUpperCase())).has(o.nama.toUpperCase()));
+    combo(f.nama, { min: 3, cari: async q => (await A().q(A().sb.rpc('inv_publik_karyawan', { p_token: token, p_q: q }))).map(k => ({ label: k.nama, sub: [k.jabatan, k.perusahaan, k.subkon].filter(Boolean).join(' · '),
+      lain: { jabatan: k.jabatan || '', perusahaan: (k.perusahaan || '') + (k.subkon ? ' / ' + k.subkon : '') } })), kenal: async () => !!saya.nama });
+    const perList = r.perusahaan || [];
+    combo(f.perusahaan, { min: 0, cari: async q => perList.filter(x => x.toLowerCase().includes(q.toLowerCase())).map(x => ({ label: x })), kenal: async v => perList.some(x => v.toUpperCase().startsWith(x.toUpperCase())) });
+    $$('[data-cepat]').forEach(b => b.onclick = () => { const o = cal[+b.dataset.cepat]; f.querySelector('input[name=peran][value="' + o.peran + '"]').checked = true;
+      f.nama.value = o.nama; f.nama.dataset.ok = 1; f.jabatan.value = o.jabatan || ''; f.perusahaan.value = o.perusahaan || ''; f.perusahaan.dataset.ok = 1;
+      [f.nama, f.perusahaan].forEach(i => i.dispatchEvent(new Event('cbstatus'))); f.isi.focus(); A().toast('Identitas terisi — lanjutkan menulis pernyataan'); });
     f.onsubmit = async e => {
       e.preventDefault(); const b = $('#kirim');
       if (td.kosong()) return A().toast('Tanda tangan wajib', 'err');
@@ -169,7 +256,7 @@
         kodeTabel('SHIFT : ' + esc(d.shift || ''), WAKTU.map(w => w[1]), WAKTU.findIndex(w => w[0] === d.waktu) + 1) + '</div>' +
       '<div>' + kodeTabel('JABATAN : ' + esc(d.pelaku_jabatan || ''), KAT_JAB, KAT_JAB.indexOf(d.pelaku_kat_jabatan) + 1) + kodeTabel('LAMA KERJA : ' + esc(d.pelaku_lama_kerja || ''), LAMA, idxLama(d.pelaku_lama_kerja)) + '</div>' +
       '<div>' + kodeTabel('UMUR : ' + (d.pelaku_umur ? d.pelaku_umur + ' Tahun' : ''), UMUR, idxUmur(d.pelaku_umur)) + kodeTabel('TEMPAT : ' + esc(d.lokasi), TEMPAT.map(t => t[1]), TEMPAT.findIndex(t => t[0] === d.lokasi_tipe) + 1, TEMPAT.map(t => t[0] === d.lokasi_tipe ? d.lokasi : '')) + '</div></div>' +
-      '<table class="kdt alat"><thead><tr><th>NOMOR ALAT</th><th colspan="2">ALAT TERLIBAT</th></tr></thead><tbody>' + ALAT.map((a, i) => '<tr><td>' + esc(alat.filter(x => x.kode === a[0]).map(x => x.nomor).join(', ')) + '</td><td>' + lingkar(i + 1, alat.some(x => x.kode === a[0])) + '</td><td>' + esc(a[1]) + '</td></tr>').join('') + '</tbody></table>' +
+      '<table class="kdt alat"><thead><tr><th>NOMOR ALAT</th><th colspan="2">ALAT TERLIBAT</th></tr></thead><tbody>' + ALAT.map((a, i) => '<tr><td>' + esc(alat.filter(x => x.kode === a[0]).map(x => (x.jenis ? x.jenis + ' ' : '') + x.nomor).join(', ')) + '</td><td>' + lingkar(i + 1, alat.some(x => x.kode === a[0])) + '</td><td>' + esc(a[1]) + '</td></tr>').join('') + '</tbody></table>' +
       '<h4 class="lp-h">DESKRIPSI BAGAIMANA INSIDEN TERJADI</h4><div class="lp-teks">' + esc(d.deskripsi || '').replace(/\n/g, '<br>') + '</div>' +
       '<h4 class="lp-h">RINCIAN CEDERA</h4><table class="lp-info"><tr><th>Bagian tubuh</th><td>' + TUBUH.map((t, i) => lingkar(i + 1, (ced.bagian || []).includes(i + 1)) + ' ' + t).join(' &nbsp; ') + (ced.lainnya ? ' — ' + esc(ced.lainnya) : '') + '</td></tr>' +
       '<tr><th>Perkiraan hari hilang</th><td>' + esc(ced.hari_hilang || 'NIL') + '</td></tr><tr><th>Perkiraan biaya</th><td>' + rp(ced.biaya || 0) + '</td></tr>' +
@@ -239,25 +326,55 @@
         (r.nilai_risiko ? '<span class="badge">' + r.nilai_risiko + '</span>' : '') + stBadge(r.status) + '</a>').join('') + '</div>' : '<div class="empty">Belum ada insiden.</div>');
   }
 
+  // baris orang terlibat (pelaku / korban / saksi / lainnya) — nama dipilih dari database karyawan
+  const orangRow = (o, ro) => '<div class="dyn-r orang-r" data-baris>' +
+    '<select data-f="peran"' + (ro ? ' disabled' : '') + ' style="flex:.8">' + opsi(Object.entries(PERAN), o.peran || 'saksi') + '</select>' +
+    '<input data-f="nama" data-cb="karyawan" placeholder="Ketik nama (min. 3 huruf)…" value="' + esc(o.nama || '') + '"' + (o.karyawan_id ? ' data-ok="1"' : '') + (ro ? ' disabled' : '') + ' style="flex:2">' +
+    '<input data-f="jabatan" data-cb="jabatan" placeholder="Jabatan" value="' + esc(o.jabatan || '') + '"' + (ro ? ' disabled' : '') + ' style="flex:1.3">' +
+    '<input data-f="perusahaan" data-cb="perusahaan" placeholder="Perusahaan" value="' + esc(o.perusahaan || '') + '"' + (ro ? ' disabled' : '') + ' style="flex:1.3">' +
+    ['karyawan_id', 'departemen', 'lama_kerja', 'kat_jabatan', 'status'].map(k => '<input type="hidden" data-f="' + k + '" value="' + esc(o[k] || '') + '">').join('') +
+    (ro ? '' : '<button type="button" class="icon-btn" data-rm aria-label="Hapus">✕</button>') + '</div>';
+  const ambilOrang = el => $$('.orang-r', el).map(d => { const o = {}; $$('[data-f]', d).forEach(i => { o[i.dataset.f] = i.value.trim(); }); if (o.nama) o.nama = o.nama.toUpperCase(); return o; }).filter(o => o.nama);
+  const alatRow = (ju, a, ro) => { if (!a.jenis && a.nomor) { const m = /^(\S+)\s+(.+)$/.exec(a.nomor); const j = m && ju.find(x => x.kode === m[1].toUpperCase()); if (j) a = Object.assign({}, a, { jenis: j.kode, nomor: m[2] }); }
+    return '<div class="dyn-r alat-r" data-baris><select data-f="jenis"' + (ro ? ' disabled' : '') + ' style="flex:1.3">' + jenisUnitOpsi(ju, a.jenis) + '</select>' +
+    '<input data-f="nomor" data-cb="unit" placeholder="Nomor unit, mis. R881" value="' + esc(a.nomor || '') + '"' + (a.nomor ? ' data-ok="1"' : '') + (ro ? ' disabled' : '') + ' style="flex:1.5">' + (ro ? '' : '<button type="button" class="icon-btn" data-rm aria-label="Hapus">✕</button>') + '</div>'; };
+  const ambilAlat = el => $$('.alat-r', el).map(d => alatDariBaris($('[data-f=jenis]', d).value, $('[data-f=nomor]', d).value)).filter(a => a.nomor);
+  const ringkasUnit = alat => alat.map(a => (a.jenis ? a.jenis + ' ' : '') + a.nomor).join(' vs ');
+
   async function formBaru(v) {
     if (!A().isShe()) { location.hash = '#/insiden'; return; }
-    const owners = await A().q(A().sb.from('mp_owner').select('kode,nama').order('urut'));
-    v.innerHTML = '<div class="page-head"><div><a class="back" href="#/insiden">‹ Investigasi insiden</a><h1>Catat insiden</h1><div class="muted">Data awal — lengkapi nanti di laporan. Setelah disimpan, bagikan tautan personal statement ke pelaku & saksi.</div></div></div>' +
-      '<form id="fb" class="form box"><div class="grid2"><label class="lbl">Owner (penomoran)<select name="owner">' + owners.map(o => '<option value="' + o.kode + '">' + esc(o.nama) + '</option>').join('') + '</select></label>' +
-      '<label class="lbl">Jenis insiden<select name="jenis_insiden">' + Object.entries(JENIS).map(([k, t]) => '<option value="' + k + '"' + (k === 'property_damage' ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></label></div>' +
+    const [owners, ju, area] = await Promise.all([A().q(A().sb.from('mp_owner').select('kode,nama').order('urut')), DB.jenisUnit(), DB.area()]);
+    v.innerHTML = '<div class="page-head"><div><a class="back" href="#/insiden">‹ Investigasi insiden</a><h1>Catat insiden</h1><div class="muted">Pilih dari daftar agar nama, perusahaan & unit terhubung database. Orang yang dicatat di sini otomatis muncul di form statement & interview.</div></div></div>' +
+      '<form id="fb" class="form box"><div class="grid2"><label class="lbl">Owner (penomoran)<select name="owner">' + opsi(owners.map(o => [o.kode, o.nama])) + '</select></label>' +
+      '<label class="lbl">Jenis insiden<select name="jenis_insiden">' + opsi(Object.entries(JENIS), 'property_damage') + '</select></label></div>' +
       '<label class="lbl">Judul singkat<input name="judul" required minlength="5" placeholder="mis. PD LV R881 mundur menabrak LV R886"></label>' +
-      '<div class="grid2"><label class="lbl">Tanggal<input type="date" name="tgl" required max="' + hariIni() + '" value="' + hariIni() + '"></label><label class="lbl">Jam<input type="time" name="jam"></label></div>' +
-      '<div class="grid2"><label class="lbl">Tempat<select name="lokasi_tipe"><option value="">—</option>' + TEMPAT.map(t => '<option value="' + t[0] + '">' + t[1] + '</option>').join('') + '</select></label><label class="lbl">Lokasi<input name="lokasi" required placeholder="mis. Jalan hauling KM 25 tikungan unyil-unyil"></label></div>' +
-      '<div class="grid2"><label class="lbl">Unit terlibat<input name="unit" placeholder="mis. LV R.881 vs LV R.886"></label><label class="lbl">Shift<input name="shift" placeholder="I / II"></label></div>' +
-      '<div class="grid2"><label class="lbl">Nama pelaku / korban<input name="pelaku_nama"></label><label class="lbl">Jabatan<input name="pelaku_jabatan"></label></div>' +
-      '<div class="grid2"><label class="lbl">Perusahaan<input name="pelaku_perusahaan" list="dlp"><datalist id="dlp">' + (A().state.perusahaan || []).map(p => '<option value="' + esc(p.nama) + '">').join('') + '</datalist></label><label class="lbl">Departemen<input name="pelaku_departemen"></label></div>' +
+      '<div class="grid3"><label class="lbl">Tanggal<input type="date" name="tgl" required max="' + hariIni() + '" value="' + hariIni() + '"></label><label class="lbl">Jam<input type="time" name="jam"></label>' +
+      '<label class="lbl">Shift<select name="shift">' + opsi(SHIFT, '', '—') + '</select></label></div>' +
+      '<div class="grid3"><label class="lbl">Waktu<select name="waktu">' + opsi(WAKTU, '', '—') + '</select></label><label class="lbl">Tempat<select name="lokasi_tipe">' + opsi(TEMPAT, '', '—') + '</select></label>' +
+      '<label class="lbl">Area<select name="area_id">' + opsi(area.map(a => [a.id, a.nama]), '', '— pilih area —') + '</select></label></div>' +
+      '<label class="lbl">Lokasi detail<input name="lokasi" data-cb="lokasi" required placeholder="mis. Jalan hauling KM 25 tikungan unyil-unyil"></label>' +
+      '<div class="lbl">Alat / unit terlibat</div><div class="dyn" id="alatB">' + alatRow(ju, {}) + '</div><button type="button" class="btn sm ghost" id="alatT">+ Unit</button>' +
+      '<div class="lbl">Orang terlibat <small class="muted">— pelaku, korban & saksi yang sudah diketahui</small></div><div class="dyn" id="orangB">' + orangRow({ peran: 'pelaku' }) + orangRow({ peran: 'saksi' }) + '</div>' +
+      '<button type="button" class="btn sm ghost" id="orangT">+ Orang</button>' +
       '<div class="cek-baris"><label class="cek"><input type="checkbox" name="lap_cedera"> Laporan cedera</label><label class="cek"><input type="checkbox" name="lap_kerusakan" checked> Laporan kerusakan</label><label class="cek"><input type="checkbox" name="lap_kerugian"> Laporan kerugian</label></div>' +
       '<div class="actions"><button class="btn primary">Simpan & buat tautan statement</button></div></form>';
-    $('#fb').onsubmit = async e => {
-      e.preventDefault(); const f = e.target, b = $('button.primary', f), p = {};
-      new FormData(f).forEach((x, k) => { p[k] = x; }); ['lap_cedera', 'lap_kerusakan', 'lap_kerugian'].forEach(k => { p[k] = f[k].checked; });
+    const f = $('#fb');
+    pasangCombo(f);
+    f.jam.onchange = () => { if (!f.waktu.value) f.waktu.value = waktuDariJam(f.jam.value); if (!f.shift.value) f.shift.value = shiftDariJam(f.jam.value); };
+    f.area_id.onchange = () => { const a = area.find(x => String(x.id) === f.area_id.value); if (a && !f.lokasi.value.trim()) { f.lokasi.value = a.nama; f.lokasi.dataset.ok = 1; f.lokasi.dispatchEvent(new Event('cbstatus')); } };
+    $('#alatT').onclick = () => { $('#alatB').insertAdjacentHTML('beforeend', alatRow(ju, {})); pasangCombo(f); };
+    $('#orangT').onclick = () => { $('#orangB').insertAdjacentHTML('beforeend', orangRow({ peran: 'saksi' })); pasangCombo(f); };
+    f.addEventListener('click', e => { const x = e.target.closest('[data-rm]'); if (x) x.closest('.dyn-r').remove(); });
+    f.onsubmit = async e => {
+      e.preventDefault(); const b = $('button.primary', f), p = {};
+      ['owner', 'jenis_insiden', 'judul', 'tgl', 'jam', 'shift', 'waktu', 'lokasi_tipe', 'area_id', 'lokasi'].forEach(k => { p[k] = f[k].value.trim(); });
+      ['lap_cedera', 'lap_kerusakan', 'lap_kerugian'].forEach(k => { p[k] = f[k].checked; });
+      p.orang = ambilOrang(f); p.alat = ambilAlat(f); p.unit = ringkasUnit(p.alat);
+      if (p.orang.filter(o => o.peran === 'pelaku').length > 1) return A().toast('Pelaku hanya satu orang; korban / saksi pilih peran lain', 'err');
+      const belum = $$('.cb-tanda.warn', f).length;
+      if (belum && !confirm(belum + ' isian belum cocok dengan database (tanda kuning). Tetap simpan sebagai nama baru?')) return;
       A().busy(b, true);
-      try { const r = await A().q(A().sb.rpc('inv_buat', { p })); A().toast('Insiden ' + r.nomor + ' dicatat'); location.hash = '#/insiden/' + r.id; }
+      try { const r = await A().q(A().sb.rpc('inv_buat', { p })); await simpanUnitBaru(p.alat); A().toast('Insiden ' + r.nomor + ' dicatat'); location.hash = '#/insiden/' + r.id; }
       catch (er) { A().toast(A().errMsg(er), 'err'); A().busy(b, false); }
     };
   }
@@ -312,10 +429,11 @@
     k.onclick = () => {
       const m = A().modal('<div class="modal-head"><b>Statement dari lembar kertas</b><button class="icon-btn" data-x aria-label="Tutup">✕</button></div><form id="fk" class="form">' +
         '<div class="seg">' + Object.entries(PERAN).map(([kk, tt]) => '<label><input type="radio" name="peran" value="' + kk + '" required><span>' + tt + '</span></label>').join('') + '</div>' +
-        '<div class="grid2"><label class="lbl">Nama<input name="nama" required></label><label class="lbl">Jabatan<input name="jabatan"></label></div><label class="lbl">Perusahaan / departemen<input name="perusahaan"></label>' +
+        '<div class="grid2"><label class="lbl">Nama<input name="nama" data-f="nama" data-cb="karyawan" required placeholder="Ketik nama (min. 3 huruf)"></label><label class="lbl">Jabatan<input name="jabatan" data-f="jabatan" data-cb="jabatan"></label></div><label class="lbl">Perusahaan<input name="perusahaan" data-f="perusahaan" data-cb="perusahaan"></label>' +
         '<label class="lbl">Isi statement (ketik ulang)<textarea name="isi" rows="6" required></textarea></label>' +
         '<label class="lbl">Foto lembar statement bertanda tangan<input type="file" name="foto" accept="image/*" required></label><label class="lbl">Foto diagram <small class="muted">(opsional)</small><input type="file" name="dg" accept="image/*"></label>' +
         '<div class="actions"><button class="btn primary">Simpan</button><button type="button" class="btn ghost" data-x>Batal</button></div></form>');
+      pasangCombo(m);
       $('#fk', m).onsubmit = async e => {
         e.preventDefault(); const f = e.target, b = $('button.primary', f); A().busy(b, true);
         try { const ttd = await P().kecilkan(f.foto.files[0], 1600), dg = f.dg.files[0] ? await P().kecilkan(f.dg.files[0], 1400) : null;
@@ -336,18 +454,23 @@
         '<ol class="iv-qa">' + (x.qa || []).map(q => '<li><b>T:</b> ' + esc(q.t) + '<br><b>J:</b> ' + esc(q.j) + '</li>').join('') + '</ol>' + (x.ringkasan ? '<p><b>Kesimpulan:</b> ' + esc(x.ringkasan) + '</p>' : '') + (x.ttd ? '<img class="iv-ttd" src="' + x.ttd + '" alt="">' : '') +
         (bisaUbah(r) ? '<div class="actions"><button class="btn sm ghost" data-ed="' + x.id + '">Ubah</button><button class="btn sm ghost danger" data-del="' + x.id + '">Hapus</button></div>' : '') + '</div>').join('') : '<div class="empty">Belum ada catatan interview.</div>');
     if (!bisaUbah(r)) return;
-    const pewDef = (A().state.profile?.nama || '') + ' (SHE)';
+    const pewDef = (A().state.profile?.nama || '');
+    const lokalOrang = [...st.map(x => ({ nama: x.nama, peran: x.peran, jabatan: x.jabatan || '' })), ...((r.lap || {}).orang || [])].filter((o, i, a) => o.nama && a.findIndex(y => y.nama.toUpperCase() === o.nama.toUpperCase()) === i);
+    const cariNamaIv = async q => { const ql = q.toLowerCase(); const lok = lokalOrang.filter(o => o.nama.toLowerCase().includes(ql)).map(o => ({ label: o.nama.toUpperCase(), sub: PERAN[o.peran] + ' di insiden ini' + (o.jabatan ? ' · ' + o.jabatan : ''), lain: { jabatan: o.jabatan || '', peran: o.peran } }));
+      const k = q.length >= 3 ? await SRC.karyawan(q) : []; const ada = new Set(lok.map(x => x.label)); return [...lok, ...k.filter(x => !ada.has(x.label.toUpperCase()))]; };
     const form = (x, s) => {
       x = x || {}; const peran0 = x.peran || s?.peran || 'saksi';
       const m = A().modal('<div class="modal-head"><b>' + (x.id ? 'Ubah interview' : 'Catat interview') + '</b><button class="icon-btn" data-x aria-label="Tutup">✕</button></div><form id="fiv" class="form">' +
-        '<div class="grid2"><label class="lbl">Nama yang diwawancara<input name="nama" required value="' + esc(x.nama || s?.nama || '') + '"></label><label class="lbl">Peran<select name="peran">' + Object.entries(PERAN).map(([k, t]) => '<option value="' + k + '"' + ((x.peran || s?.peran) === k ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></label></div>' +
-        '<div class="grid2"><label class="lbl">Jabatan<input name="jabatan" value="' + esc(x.jabatan || s?.jabatan || '') + '"></label><label class="lbl">Waktu<input type="datetime-local" name="waktu" required value="' + (x.waktu ? new Date(new Date(x.waktu).getTime() + 7 * 36e5).toISOString().slice(0, 16) : new Date(Date.now() + 7 * 36e5).toISOString().slice(0, 16)) + '"></label></div>' +
-        '<div class="grid2"><label class="lbl">Pewawancara (SHE + atasan pelaku)<input name="pewawancara" required value="' + esc(x.pewawancara || pewDef) + '"></label><label class="lbl">Tempat<input name="tempat" value="' + esc(x.tempat || 'Ruang SHE') + '"></label></div>' +
+        '<div class="grid2"><label class="lbl">Nama yang diwawancara<input name="nama" data-f="nama" required placeholder="Ketik / pilih nama" value="' + esc(x.nama || s?.nama || '') + '"' + (x.nama || s?.nama ? ' data-ok="1"' : '') + '></label><label class="lbl">Peran<select name="peran" data-f="peran">' + Object.entries(PERAN).map(([k, t]) => '<option value="' + k + '"' + ((x.peran || s?.peran) === k ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></label></div>' +
+        '<div class="grid2"><label class="lbl">Jabatan<input name="jabatan" data-f="jabatan" data-cb="jabatan" value="' + esc(x.jabatan || s?.jabatan || '') + '"></label><label class="lbl">Waktu<input type="datetime-local" name="waktu" required value="' + (x.waktu ? new Date(new Date(x.waktu).getTime() + 7 * 36e5).toISOString().slice(0, 16) : new Date(Date.now() + 7 * 36e5).toISOString().slice(0, 16)) + '"></label></div>' +
+        '<div class="grid2"><label class="lbl">Pewawancara (SHE + atasan pelaku) <small class="muted">pilih satu per satu</small><input name="pewawancara" required data-ok="1" value="' + esc(x.pewawancara || (pewDef ? pewDef + ', ' : '')) + '"></label><label class="lbl">Tempat<input name="tempat" value="' + esc(x.tempat || 'Ruang SHE') + '"></label></div>' +
         '<div class="lbl">Tanya jawab <small class="muted">— pertanyaan sudah disiapkan sesuai peran; cukup tulis jawabannya. Pertanyaan yang tidak dijawab tidak disimpan.</small></div><div id="qa"></div><button type="button" class="btn sm ghost" id="qaT">+ Pertanyaan tambahan</button>' +
         '<label class="lbl">Kesimpulan interview<textarea name="ringkasan" rows="3">' + esc(x.ringkasan || '') + '</textarea></label>' +
         '<div class="lbl">Tanda tangan yang diwawancara <small class="muted">(opsional)</small></div><div id="ivt"></div>' +
         '<div class="actions"><button class="btn primary">Simpan</button><button type="button" class="btn ghost" data-x>Batal</button></div></form>');
       const qaEl = $('#qa', m), fP = $('select[name=peran]', m);
+      combo($('input[name=nama]', m), { cari: cariNamaIv, min: 2, pilih: it => { if (it.lain?.peran && fP.value !== it.lain.peran) { fP.value = it.lain.peran; fP.onchange && fP.onchange(); } } });
+      combo($('input[name=pewawancara]', m), { cari: SRC.orang, min: 2, tambah: true }); pasangCombo(m);
       const baris = (q, bebas) => { qaEl.insertAdjacentHTML('beforeend', '<div class="qa-b' + (bebas ? ' bebas' : '') + '"><span class="qa-no"></span>' +
           (bebas ? '<input placeholder="Tulis pertanyaan" value="' + esc(q.t) + '">' : '<div class="qa-t">' + esc(q.t) + '</div>') +
           '<textarea rows="2" placeholder="Jawaban…">' + esc(q.j || '') + '</textarea>' + (bebas ? '<button type="button" class="icon-btn" aria-label="Hapus">✕</button>' : '') + '</div>');
@@ -366,7 +489,7 @@
         e.preventDefault(); const f = e.target, b = $('button.primary', f);
         const qs = $$('.qa-b', qaEl).map(d => ({ t: ($('input', d)?.value ?? $('.qa-t', d).textContent).trim(), j: $('textarea', d).value.trim() })).filter(q => q.j);
         if (!qs.length && f.ringkasan.value.trim().length < 5) return A().toast('Tulis jawaban minimal satu pertanyaan, atau kesimpulan', 'err');
-        const row = { investigasi_id: r.id, nama: f.nama.value.trim().toUpperCase(), peran: f.peran.value, jabatan: f.jabatan.value.trim() || null, waktu: new Date(f.waktu.value + ':00+07:00').toISOString(), pewawancara: f.pewawancara.value.trim(), tempat: f.tempat.value.trim() || null, qa: qs, ringkasan: f.ringkasan.value.trim() || null, statement_id: x.statement_id || s?.id || null, urut: x.urut || (iv.length + 1) };
+        const row = { investigasi_id: r.id, nama: f.nama.value.trim().toUpperCase(), peran: f.peran.value, jabatan: f.jabatan.value.trim() || null, waktu: new Date(f.waktu.value + ':00+07:00').toISOString(), pewawancara: f.pewawancara.value.replace(/[,\s]+$/, '').trim(), tempat: f.tempat.value.trim() || null, qa: qs, ringkasan: f.ringkasan.value.trim() || null, statement_id: x.statement_id || s?.id || null, urut: x.urut || (iv.length + 1) };
         if (!pad.kosong()) row.ttd = pad.data();
         A().busy(b, true);
         try { if (x.id) await A().q(A().sb.from('inv_interview').update(row).eq('id', x.id)); else await A().q(A().sb.from('inv_interview').insert(row));
@@ -434,8 +557,8 @@
   };
   /* ---------- formulir laporan lengkap ---------- */
   async function tabLaporan(v, r, head) {
-    const files = await A().q(A().sb.from('inv_file').select('id,jenis,keterangan,urut,data').eq('investigasi_id', r.id).order('urut').order('created_at'));
-    const L = Object.assign({ alat: [], cedera: {}, kerusakan: [], komponen: [], sebab: [], kontrol: [], tindakan: [], tim: { ketua: {}, anggota: [] } }, r.lap || {});
+    const [files, ju, area] = await Promise.all([A().q(A().sb.from('inv_file').select('id,jenis,keterangan,urut,data').eq('investigasi_id', r.id).order('urut').order('created_at')), DB.jenisUnit(), DB.area()]);
+    const L = Object.assign({ alat: [], orang: [], cedera: {}, kerusakan: [], komponen: [], sebab: [], kontrol: [], tindakan: [], tim: { ketua: {}, anggota: [] } }, r.lap || {});
     const ro = !bisaUbah(r), dis = ro ? ' disabled' : '';
     const inp = (n, val, ph, tipe) => '<input name="' + n + '"' + (tipe ? ' type="' + tipe + '"' : '') + ' value="' + esc(val ?? '') + '"' + (ph ? ' placeholder="' + esc(ph) + '"' : '') + dis + '>';
     const lbl = (t, h) => '<label class="lbl">' + t + h + '</label>';
@@ -443,16 +566,17 @@
       items.map((t, i) => { const s = L.sebab.find(x => x.kat === k && x.no === i + 1); return '<div class="sb-i' + (s ? ' on' : '') + '" data-k="' + k + '" data-no="' + (i + 1) + '"><label class="cek"><input type="checkbox"' + (s ? ' checked' : '') + dis + '> ' + (i + 1) + '. ' + esc(t) + '</label>' +
         '<div class="sb-isi">' + (/^Sebab lain/.test(t) ? '<input data-f="lain" placeholder="Sebutkan sebab lain" value="' + esc(s?.lain || '') + '"' + dis + '>' : '') + '<textarea data-f="s1" rows="2" placeholder="Sebab-1 (apa yang terjadi)"' + dis + '>' + esc(s?.s1 || '') + '</textarea><textarea data-f="s2" rows="2" placeholder="Penyebab dari sebab-1 (sebab-2)"' + dis + '>' + esc(s?.s2 || '') + '</textarea><textarea data-f="s3" rows="2" placeholder="Penyebab dari sebab-2 (sebab-3)"' + dis + '>' + esc(s?.s3 || '') + '</textarea></div></div>'; }).join('') + '</details>'; };
     const rowsHTML = (id, list, cols, tambahLabel) => '<div class="dyn" id="' + id + '">' + list.map(x => dynRow(cols, x)).join('') + '</div>' + (ro ? '' : '<button type="button" class="btn sm ghost" data-add="' + id + '">+ ' + tambahLabel + '</button>');
-    const dynRow = (cols, x) => '<div class="dyn-r">' + cols.map(([f, ph, tp, w]) => tp === 'area' ? '<textarea data-f="' + f + '" rows="2" placeholder="' + ph + '"' + dis + ' style="flex:' + (w || 1) + '">' + esc(x[f] ?? '') + '</textarea>'
+    const dynRow = (cols, x) => '<div class="dyn-r" data-baris>' + cols.map(([f, ph, tp, w]) => tp === 'area' ? '<textarea data-f="' + f + '" rows="2" placeholder="' + ph + '"' + dis + ' style="flex:' + (w || 1) + '">' + esc(x[f] ?? '') + '</textarea>'
       : tp === 'cek' ? '<label class="cek kecil"><input type="checkbox" data-f="' + f + '"' + (x[f] ? ' checked' : '') + dis + '> ' + ph + '</label>'
-      : tp === 'sel' ? '<select data-f="' + f + '"' + dis + ' style="flex:' + (w || 1) + '">' + ALAT.map(a => '<option value="' + a[0] + '"' + (x[f] === a[0] ? ' selected' : '') + '>' + a[1] + '</option>').join('') + '</select>'
+      : /^opt:/.test(tp || '') ? '<select data-f="' + f + '"' + dis + ' style="flex:' + (w || 1) + '">' + opsi(tp.slice(4).split('|'), x[f], ph) + '</select>'
+      : /^cb:/.test(tp || '') ? '<input data-f="' + f + '" data-cb="' + tp.slice(3) + '" placeholder="' + ph + '" value="' + esc(x[f] ?? '') + '"' + (x[f] ? ' data-ok="1"' : '') + dis + ' style="flex:' + (w || 1) + '">'
       : '<input data-f="' + f + '"' + (tp ? ' type="' + tp + '"' : '') + ' placeholder="' + ph + '" value="' + esc(x[f] ?? '') + '"' + dis + ' style="flex:' + (w || 1) + '">').join('') + (ro ? '' : '<button type="button" class="icon-btn" data-rm aria-label="Hapus baris">✕</button>') + '</div>';
     const COLS = {
       alat: [['kode', '', 'sel', 1], ['nomor', 'Nomor alat, mis. LV R881', '', 2]],
-      kerusakan: [['amlp', 'A/M/P/L', '', 1], ['tipe', 'Tipe / unit', '', 1.4], ['derajat', 'Derajat kerusakan', '', 1.4], ['hari_hilang', 'Hari hilang', '', .8], ['biaya', 'Biaya (Rp)', 'number', 1.1]],
+      kerusakan: [['amlp', '— A/M/P/L —', 'opt:' + AMLP.join('|'), 1], ['tipe', 'Unit / tipe', 'cb:unit', 1.4], ['derajat', '— derajat —', 'opt:' + DERAJAT.join('|'), 1.2], ['hari_hilang', 'Hari hilang', 'number', .8], ['biaya', 'Biaya (Rp)', 'number', 1.1]],
       komponen: [['nama', 'Nama komponen', '', 1], ['kerusakan', 'Kerusakan', '', 1]],
-      tindakan: [['uraian', 'Tindakan perbaikan', 'area', 3], ['pic', 'PIC', '', 1], ['batas', '', 'date', 1.1], ['tambahan', 'Tambahan', 'cek']],
-      anggota: [['nama', 'Nama anggota', '', 1], ['jabatan', 'Jabatan', '', 1]]
+      tindakan: [['uraian', 'Tindakan perbaikan', 'area', 3], ['pic', 'PIC (pilih nama)', 'cb:orang', 1.2], ['batas', '', 'date', 1.1], ['tambahan', 'Tambahan', 'cek']],
+      anggota: [['nama', 'Nama anggota', 'cb:orang', 1], ['jabatan', 'Jabatan', 'cb:jabatan', 1]]
     };
     const kontrolHTML = x => '<div class="kt-r"><div class="kt-h"><textarea data-f="sebab" rows="2" placeholder="Sebab teridentifikasi"' + dis + '>' + esc(x.sebab || '') + '</textarea>' + (ro ? '' : '<button type="button" class="icon-btn" data-rm aria-label="Hapus">✕</button>') + '</div>' +
       '<div class="kt-g">' + HIER.map(([k, t]) => '<label class="lbl kecil">' + t + '<textarea data-f="' + k + '" rows="2"' + dis + '>' + esc(x[k] || '') + '</textarea></label>').join('') + '</div></div>';
@@ -463,14 +587,23 @@
       '<section class="box"><h3>1. Data insiden & pelaku</h3>' +
       '<div class="grid2">' + lbl('Judul', inp('judul', r.judul)) + lbl('Jenis insiden', '<select name="jenis_insiden"' + dis + '>' + Object.entries(JENIS).map(([k, t]) => '<option value="' + k + '"' + (r.jenis_insiden === k ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>') + '</div>' +
       '<div class="cek-baris">' + [['lap_cedera', 'Laporan cedera'], ['lap_kerusakan', 'Laporan kerusakan'], ['lap_kerugian', 'Laporan kerugian']].map(([k, t]) => '<label class="cek"><input type="checkbox" name="' + k + '"' + (r[k] ? ' checked' : '') + dis + '> ' + t + '</label>').join('') + '</div>' +
-      '<div class="grid3">' + lbl('Tanggal', inp('tgl', r.tgl, '', 'date')) + lbl('Jam', inp('jam', r.jam ? String(r.jam).slice(0, 5) : '', '', 'time')) + lbl('Shift', inp('shift', r.shift, 'I / II')) + '</div>' +
+      '<div class="grid3">' + lbl('Tanggal', inp('tgl', r.tgl, '', 'date')) + lbl('Jam', inp('jam', r.jam ? String(r.jam).slice(0, 5) : '', '', 'time')) + lbl('Shift', '<select name="shift"' + dis + '>' + opsi(SHIFT, r.shift, '—') + '</select>') + '</div>' +
       '<div class="grid3">' + lbl('Waktu', '<select name="waktu"' + dis + '><option value="">—</option>' + WAKTU.map(w => '<option value="' + w[0] + '"' + (r.waktu === w[0] ? ' selected' : '') + '>' + w[1] + '</option>').join('') + '</select>') +
-        lbl('Tempat', '<select name="lokasi_tipe"' + dis + '><option value="">—</option>' + TEMPAT.map(t => '<option value="' + t[0] + '"' + (r.lokasi_tipe === t[0] ? ' selected' : '') + '>' + t[1] + '</option>').join('') + '</select>') + lbl('Lokasi', inp('lokasi', r.lokasi)) + '</div>' +
-      lbl('Unit terlibat (ringkas)', inp('unit', r.unit, 'mis. LV R.881 vs LV R.886')) +
-      '<div class="lbl">Alat terlibat</div>' + rowsHTML('alat', L.alat, COLS.alat, 'Alat') +
-      '<div class="grid3">' + lbl('Nama pelaku / korban', inp('pelaku_nama', r.pelaku_nama)) + lbl('Jabatan', inp('pelaku_jabatan', r.pelaku_jabatan)) + lbl('Kategori jabatan', '<select name="pelaku_kat_jabatan"' + dis + '><option value="">—</option>' + KAT_JAB.map(k => '<option' + (r.pelaku_kat_jabatan === k ? ' selected' : '') + '>' + k + '</option>').join('') + '</select>') + '</div>' +
-      '<div class="grid3">' + lbl('Perusahaan', inp('pelaku_perusahaan', r.pelaku_perusahaan)) + lbl('Departemen', inp('pelaku_departemen', r.pelaku_departemen)) + lbl('Umur (tahun)', inp('pelaku_umur', r.pelaku_umur, '', 'number')) + '</div>' +
-      '<div class="grid2">' + lbl('Lama kerja', inp('pelaku_lama_kerja', r.pelaku_lama_kerja, 'mis. 21 Tahun / 8 Bulan')) + lbl('Status karyawan', inp('pelaku_status', r.pelaku_status, 'Kontrak / Tetap')) + '</div></section>' +
+        lbl('Tempat', '<select name="lokasi_tipe"' + dis + '><option value="">—</option>' + TEMPAT.map(t => '<option value="' + t[0] + '"' + (r.lokasi_tipe === t[0] ? ' selected' : '') + '>' + t[1] + '</option>').join('') + '</select>') + lbl('Area', '<select name="area_id"' + dis + '>' + opsi(area.map(a => [a.id, a.nama]), r.area_id, '— pilih area —') + '</select>') + '</div>' +
+      lbl('Lokasi detail', '<input name="lokasi" data-cb="lokasi" data-ok="1" value="' + esc(r.lokasi || '') + '"' + dis + '>') +
+      '<div class="lbl">Alat / unit terlibat <small class="muted">— jenis dari master jenis unit, nomor dari master unit (unit baru otomatis tersimpan)</small></div><div class="dyn" id="alat">' + L.alat.map(a => alatRow(ju, a, ro)).join('') + '</div>' + (ro ? '' : '<button type="button" class="btn sm ghost" id="alatAdd">+ Unit</button>') +
+      lbl('Unit terlibat (ringkas, otomatis dari daftar unit bila kosong)', inp('unit', r.unit, 'mis. LV R881 vs LV R886')) +
+      '<div data-baris class="pel-blok"><div class="lbl" style="margin-top:.6rem"><b>Pelaku / korban utama</b> <small class="muted">— pilih nama dari database, jabatan / perusahaan / departemen / lama kerja terisi otomatis</small></div>' +
+      '<div class="grid3">' + lbl('Nama pelaku / korban', '<input name="pelaku_nama" data-f="nama" data-cb="karyawan" value="' + esc(r.pelaku_nama || '') + '"' + (r.pelaku_karyawan_id ? ' data-ok="1"' : '') + dis + '>') +
+        '<input type="hidden" name="pelaku_karyawan_id" data-f="karyawan_id" value="' + esc(r.pelaku_karyawan_id || '') + '">' +
+        lbl('Jabatan', '<input name="pelaku_jabatan" data-f="jabatan" data-cb="jabatan" value="' + esc(r.pelaku_jabatan || '') + '"' + dis + '>') +
+        lbl('Kategori jabatan', '<select name="pelaku_kat_jabatan" data-f="kat_jabatan"' + dis + '>' + opsi(KAT_JAB, r.pelaku_kat_jabatan, '—') + '</select>') + '</div>' +
+      '<div class="grid3">' + lbl('Perusahaan', '<input name="pelaku_perusahaan" data-f="perusahaan" data-cb="perusahaan" value="' + esc(r.pelaku_perusahaan || '') + '"' + dis + '>') +
+        lbl('Departemen', '<input name="pelaku_departemen" data-f="departemen" data-cb="departemen" value="' + esc(r.pelaku_departemen || '') + '"' + dis + '>') + lbl('Umur (tahun)', inp('pelaku_umur', r.pelaku_umur, '', 'number')) + '</div>' +
+      '<div class="grid2">' + lbl('Lama kerja', '<input name="pelaku_lama_kerja" data-f="lama_kerja" value="' + esc(r.pelaku_lama_kerja || '') + '" placeholder="otomatis dari tanggal masuk bila ada"' + dis + '>') +
+        lbl('Status karyawan', '<select name="pelaku_status" data-f="status"' + dis + '>' + opsi(STATUS_KRY, r.pelaku_status, '—') + '</select>') + '</div></div>' +
+      '<div class="lbl" style="margin-top:.6rem"><b>Korban lain, saksi & orang terlibat</b></div><div class="dyn" id="orang">' + L.orang.filter(o => o.peran !== 'pelaku').map(o => orangRow(o, ro)).join('') + '</div>' +
+        (ro ? '' : '<button type="button" class="btn sm ghost" id="orangAdd">+ Orang</button>') + '</section>' +
       '<section class="box"><h3>2. Deskripsi bagaimana insiden terjadi</h3><textarea name="deskripsi" rows="9"' + dis + ' placeholder="Kronologi lengkap hasil statement & interview">' + esc(r.deskripsi || '') + '</textarea></section>' +
       '<section class="box"><h3>3. Rincian cedera</h3><div class="cek-baris">' + TUBUH.map((t, i) => '<label class="cek kecil"><input type="checkbox" data-tubuh="' + (i + 1) + '"' + ((L.cedera.bagian || []).includes(i + 1) ? ' checked' : '') + dis + '> ' + t + '</label>').join('') + '</div>' +
       '<div class="grid3">' + lbl('Bagian lain (jelaskan)', '<input data-c="lainnya" value="' + esc(L.cedera.lainnya || '') + '"' + dis + '>') + lbl('Perkiraan hari hilang', '<input data-c="hari_hilang" value="' + esc(L.cedera.hari_hilang || '') + '" placeholder="NIL"' + dis + '>') + lbl('Perkiraan biaya (Rp)', '<input data-c="biaya" type="number" value="' + esc(L.cedera.biaya ?? '') + '"' + dis + '>') + '</div>' +
@@ -482,7 +615,7 @@
       '<section class="box"><h3>7. Hierarki pengendalian risiko</h3><p class="small muted">Untuk setiap sebab teridentifikasi, jelaskan pengendalian yang dipakai (isi yang relevan saja).</p><div class="dyn" id="kontrol">' + L.kontrol.map(kontrolHTML).join('') + '</div>' +
         (ro ? '' : '<button type="button" class="btn sm ghost" id="ktAdd">+ Sebab</button> <button type="button" class="btn sm ghost" id="ktAuto">Ambil dari sebab-2 di atas</button>') + '</section>' +
       '<section class="box"><h3>8. Tindakan perbaikan</h3><p class="small muted">Centang "Tambahan" untuk tindakan perbaikan tambahan.</p>' + rowsHTML('tindakan', L.tindakan, COLS.tindakan, 'Tindakan') + '</section>' +
-      '<section class="box"><h3>9. Tim investigasi & nilai risiko</h3><div class="grid2">' + lbl('Ketua tim', '<input data-t="ketua_nama" value="' + esc(L.tim.ketua?.nama || '') + '"' + dis + '>') + lbl('Jabatan ketua', '<input data-t="ketua_jabatan" value="' + esc(L.tim.ketua?.jabatan || 'Ketua Investigasi') + '"' + dis + '>') + '</div>' +
+      '<section class="box"><h3>9. Tim investigasi & nilai risiko</h3><div class="grid2" data-baris>' + lbl('Ketua tim', '<input data-t="ketua_nama" data-cb="orang" value="' + esc(L.tim.ketua?.nama || '') + '"' + (L.tim.ketua?.nama ? ' data-ok="1"' : '') + dis + '>') + lbl('Jabatan ketua', '<input data-t="ketua_jabatan" data-f="jabatan" value="' + esc(L.tim.ketua?.jabatan || 'Ketua Investigasi') + '"' + dis + '>') + '</div>' +
         '<div class="lbl">Anggota</div>' + rowsHTML('anggota', L.tim.anggota || [], COLS.anggota, 'Anggota') +
         '<div class="lbl">Nilai risiko insiden</div><div class="seg">' + ['AA', 'A', 'B', 'C'].map(x => '<label><input type="radio" name="nilai_risiko" value="' + x + '"' + (r.nilai_risiko === x ? ' checked' : '') + dis + '><span>' + x + '</span></label>').join('') + '</div></section>' +
       (ro ? '' : '<div class="lap-simpan"><button class="btn primary" id="simpan">💾 Simpan laporan</button></div>') + '</form>' +
@@ -492,14 +625,15 @@
     if (ro) return;
     const f = $('#flap');
     const kumpul = () => {
-      const p = {}; ['judul', 'jenis_insiden', 'tgl', 'jam', 'shift', 'waktu', 'lokasi_tipe', 'lokasi', 'unit', 'pelaku_nama', 'pelaku_jabatan', 'pelaku_kat_jabatan', 'pelaku_perusahaan', 'pelaku_departemen', 'pelaku_umur', 'pelaku_lama_kerja', 'pelaku_status', 'deskripsi']
+      const p = {}; ['judul', 'jenis_insiden', 'tgl', 'jam', 'shift', 'waktu', 'lokasi_tipe', 'area_id', 'lokasi', 'unit', 'pelaku_karyawan_id', 'pelaku_nama', 'pelaku_jabatan', 'pelaku_kat_jabatan', 'pelaku_perusahaan', 'pelaku_departemen', 'pelaku_umur', 'pelaku_lama_kerja', 'pelaku_status', 'deskripsi']
         .forEach(k => { const val = f[k].value.trim(); p[k] = val === '' ? null : val; });
       if (!p.judul || !p.lokasi || !p.tgl) throw new Error('Judul, tanggal dan lokasi wajib diisi');
-      p.pelaku_umur = p.pelaku_umur ? +p.pelaku_umur : null; ['lap_cedera', 'lap_kerusakan', 'lap_kerugian'].forEach(k => { p[k] = f[k].checked; });
+      p.pelaku_umur = p.pelaku_umur ? +p.pelaku_umur : null; p.area_id = p.area_id ? +p.area_id : null; if (p.pelaku_nama) p.pelaku_nama = p.pelaku_nama.toUpperCase(); ['lap_cedera', 'lap_kerusakan', 'lap_kerugian'].forEach(k => { p[k] = f[k].checked; });
       p.nilai_risiko = (f.querySelector('[name=nilai_risiko]:checked') || {}).value || null;
       const dyn = (id, cols) => $$('#' + id + ' > .dyn-r', f).map(d => { const o = {}; cols.forEach(([k, , tp]) => { const el = $('[data-f="' + k + '"]', d); o[k] = tp === 'cek' ? el.checked : tp === 'number' ? (el.value === '' ? null : +el.value) : el.value.trim(); }); return o; });
       const lap = Object.assign({}, L);
-      lap.alat = dyn('alat', COLS.alat).filter(x => x.nomor);
+      lap.alat = ambilAlat(f); if (!p.unit && lap.alat.length) p.unit = ringkasUnit(lap.alat);
+      lap.orang = [...(p.pelaku_nama ? [{ peran: 'pelaku', nama: p.pelaku_nama, karyawan_id: p.pelaku_karyawan_id || '', jabatan: p.pelaku_jabatan || '', perusahaan: p.pelaku_perusahaan || '', departemen: p.pelaku_departemen || '' }] : []), ...ambilOrang(f)];
       lap.kerusakan = dyn('kerusakan', COLS.kerusakan).filter(x => x.amlp || x.tipe || x.biaya);
       lap.komponen = dyn('komponen', COLS.komponen).filter(x => x.nama || x.kerusakan);
       const lama = L.tindakan || [];
@@ -511,9 +645,14 @@
       lap.sketsa_ket = f.sketsa_ket.value.trim();
       p.lap = lap; return p;
     };
-    const simpan = async () => { const p = kumpul(); if (r.status === 'statement' || r.status === 'interview') p.status = 'analisa'; await A().q(A().sb.from('investigasi').update(p).eq('id', r.id)); };
+    const simpan = async () => { const p = kumpul(); if (r.status === 'statement' || r.status === 'interview') p.status = 'analisa'; await A().q(A().sb.from('investigasi').update(p).eq('id', r.id)); await simpanUnitBaru(p.lap.alat); };
+    pasangCombo(f);
+    f.jam.addEventListener('change', () => { if (!f.waktu.value) f.waktu.value = waktuDariJam(f.jam.value); if (!f.shift.value) f.shift.value = shiftDariJam(f.jam.value); });
+    f.area_id.addEventListener('change', () => { const a = area.find(x => String(x.id) === f.area_id.value); if (a && !f.lokasi.value.trim()) { f.lokasi.value = a.nama; f.lokasi.dataset.ok = 1; f.lokasi.dispatchEvent(new Event('cbstatus')); } });
+    $('#alatAdd').onclick = () => { $('#alat', f).insertAdjacentHTML('beforeend', alatRow(ju, {})); pasangCombo(f); };
+    $('#orangAdd').onclick = () => { $('#orang', f).insertAdjacentHTML('beforeend', orangRow({ peran: 'saksi' })); pasangCombo(f); };
     $$('.sb-i input[type=checkbox]', f).forEach(c => c.onchange = () => c.closest('.sb-i').classList.toggle('on', c.checked));
-    $$('[data-add]', f).forEach(b => b.onclick = () => { $('#' + b.dataset.add, f).insertAdjacentHTML('beforeend', dynRow(COLS[b.dataset.add], {})); });
+    $$('[data-add]', f).forEach(b => b.onclick = () => { $('#' + b.dataset.add, f).insertAdjacentHTML('beforeend', dynRow(COLS[b.dataset.add], {})); pasangCombo(f); });
     f.addEventListener('click', e => { const x = e.target.closest('[data-rm]'); if (x) x.closest('.dyn-r, .kt-r').remove(); });
     $('#ktAdd').onclick = () => $('#kontrol', f).insertAdjacentHTML('beforeend', kontrolHTML({}));
     $('#ktAuto').onclick = () => { const ada = new Set($$('#kontrol [data-f=sebab]', f).map(t => t.value.trim())); let n = 0;

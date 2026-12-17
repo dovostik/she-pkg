@@ -424,3 +424,16 @@ label.busy { opacity: .5; pointer-events: none; }
 @media print { .lp-foto img { max-height: 230px; } }
 .hb .hl { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.25; }
 .kpi small .err { font-weight: 600; }
+/* kotak pilihan terhubung database */
+.cb { position: relative; min-width: 0; display: flex; flex-direction: column; }
+.cb > input { width: 100%; }
+.cb-list { position: absolute; top: 100%; left: 0; right: 0; z-index: 60; background: #fff; border: 1px solid #98a2b3; border-radius: 8px; box-shadow: 0 8px 24px rgba(16,24,40,.16); max-height: 260px; overflow-y: auto; margin-top: 2px; min-width: 220px; }
+.cb-i { padding: .45rem .6rem; cursor: pointer; border-bottom: 1px solid #f2f4f7; } .cb-i:last-child { border-bottom: 0; }
+.cb-i b { display: block; font-size: .92rem; } .cb-i small { color: var(--muted); font-size: .78rem; }
+.cb-i:hover, .cb-i.on { background: #eef4ff; } .cb-kosong { padding: .5rem .6rem; color: var(--muted); font-size: .85rem; }
+.cb-tanda { font-size: .72rem; min-height: 0; line-height: 1.2; } .cb-tanda.ok { color: #017129; } .cb-tanda.warn { color: #b54708; }
+.cb:has(.cb-tanda.warn) > input { border-color: #f5c26b; background: #fffcf2; }
+.pis-cepat { background: #f0f6ff; border-color: #b8d0f5; margin-bottom: .6rem; }
+.orang-r, .alat-r { align-items: flex-start; } .orang-r select, .alat-r select { min-width: 110px; }
+@media (max-width: 720px) { .orang-r > *, .alat-r > * { flex: 1 1 45% !important; } }
+.cb-tanda.info { color: #034896; }
