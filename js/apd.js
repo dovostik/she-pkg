@@ -227,7 +227,7 @@
   /* ================= MENU APD (tim SHE / gudang) ================= */
   const bolehApd = () => A().isShe() || A().role() === 'gudang';
   const bolehSetuju = () => ['spv', 'admin'].includes(A().role());
-  const tabs = aktif => '<div class="tabs">' + [['ba', 'BA kerusakan/kehilangan'], ['karyawan', 'APD karyawan']].map(([k, t]) => '<a href="#/apd/' + k + '" class="' + (aktif === k ? 'on' : '') + '">' + t + '</a>').join('') + '</div>';
+  const tabs = aktif => '<div class="tabs">' + [['ba', 'BA kerusakan/kehilangan'], ['minta', 'Karyawan baru'], ['karyawan', 'APD karyawan']].map(([k, t]) => '<a href="#/apd/' + k + '" class="' + (aktif === k ? 'on' : '') + '">' + t + '</a>').join('') + '</div>';
   let JENIS = null;
   const jenisList = async () => JENIS || (JENIS = await A().q(A().sb.from('apd_jenis').select('kode,nama,umur_pakai_hari,habis_pakai,pakai_ukuran,ukuran,urut').eq('aktif', true).order('urut')));
   const sisaHari = d => d ? Math.round((new Date(d + 'T00:00:00') - new Date(new Date().toDateString())) / 864e5) : null;
@@ -243,6 +243,7 @@
     if (parts[1] === 'ba' && parts[2]) return viewBADetail(v, parts[2], params);
     if (parts[1] === 'k' && parts[2]) return viewKaryawan(v, parts[2], params);
     if (parts[1] === 'karyawan') return viewDaftarKaryawan(v, params);
+    if (parts[1] === 'minta') return parts[2] ? viewMintaDetail(v, parts[2], params) : viewDaftarMinta(v, params);
     return viewDaftarBA(v, params);
   }
 
@@ -382,6 +383,7 @@
       jenisList()]);
     if (!k) { v.innerHTML = '<div class="empty">Karyawan tidak ditemukan / bukan karyawan internal.</div>'; return; }
     const nmJ = kd => (jenis.find(j => j.kode === kd) || {}).nama || kd;
+    let ukMinta = {}; try { ukMinta = JSON.parse(params.get('uk') || '{}'); } catch (e) { /* abaikan */ }
     const STP = { dipakai: 'dipakai', diganti: 'diganti', rusak: 'rusak (BA)', hilang: 'hilang (BA)' };
     v.innerHTML = '<div class="page-head"><div><a href="#/apd/karyawan" class="back">‹ APD karyawan</a><h1>' + esc(k.nama) + '</h1><div class="muted">' + esc([k.npk ? 'NPK ' + k.npk : null, k.jabatan, k.departemen, k.perusahaan].filter(Boolean).join(' · ')) + '</div></div></div>' +
       '<div class="box"><h3>APD saat ini</h3><div class="apd-chips besar">' + jenis.map(j => chip(j, (k.apd || {})[j.kode])).join('') + '</div></div>' +
@@ -390,7 +392,7 @@
         const ket = j.habis_pakai ? 'habis pakai' : !a ? 'belum pernah' : ba ? 'BA ' + ba.nomor + ' disetujui' : a.st !== 'dipakai' ? a.st : s < 0 ? 'jatuh tempo lewat' : 'belum waktunya (s/d ' + tgl(a.jt) + ')';
         const boleh = j.habis_pakai || !a || ba || a.st !== 'dipakai' || s === null || s <= 0;
         return '<label class="serah-it' + (boleh ? '' : ' redup') + '"><input type="checkbox" name="j" value="' + j.kode + '"' + ((params.get('serah') || '').split(',').includes(j.kode) ? ' checked' : '') + '> <b>' + esc(j.nama) + '</b><small>' + esc(ket) + '</small>' +
-          '<input name="uk_' + j.kode + '" placeholder="ukuran" value="' + esc(a && a.uk && a.uk !== '-' ? a.uk : '') + '"></label>'; }).join('') + '</div>' +
+          '<input name="uk_' + j.kode + '" placeholder="ukuran" value="' + esc(ukMinta[j.kode] || (a && a.uk && a.uk !== '-' ? a.uk : '')) + '"></label>'; }).join('') + '</div>' +
         '<div class="grid2"><label class="lbl">Tanggal penyerahan<input type="date" name="tgl" value="' + new Date().toISOString().slice(0, 10) + '" max="' + new Date().toISOString().slice(0, 10) + '"></label><label class="lbl">Catatan<input name="catatan" placeholder="opsional"></label></div>' +
         '<p class="small muted">Sebelum jatuh tempo, penggantian hanya bisa bila ada BA kerusakan/kehilangan yang sudah disetujui SPV SHE.</p><div class="actions"><button class="btn primary">Simpan penyerahan</button></div></form></div>' +
       (bas.length ? '<div class="box"><h3>Berita acara</h3><div class="apd-list">' + bas.map(x => '<a class="row" href="#/apd/ba/' + x.id + '"><div><b>' + esc(x.nomor) + '</b> · ' + esc((x.apd_ba_item || [{ jenis_kode: x.jenis_kode }]).map(i => nmJ(i.jenis_kode)).join(', ')) + ' ' + x.jenis_kejadian + '<small>' + tgl(x.created_at) + '</small></div><div>' + stBadge(x.status) + '</div></a>').join('') + '</div></div>' : '') +
@@ -407,5 +409,146 @@
     };
   }
 
-  window.Apd = { viewPublik, viewAtasan, view };
+
+  /* ================= PERMINTAAN APD KARYAWAN BARU (diisi atasan, tanpa akun) ================= */
+  const ST_M = { menunggu_she: 'Menunggu SPV SHE', disetujui: 'Disetujui', ditolak: 'Ditolak' };
+  const stM = s => '<span class="badge ba-' + s + '">' + (ST_M[s] || s) + '</span>';
+  const urlStatusM = tok => location.origin + location.pathname + '?apd_baru_status=' + tok;
+  const STANDAR = ['SHOES', 'HELM', 'ROMPI', 'KCMT'];
+
+  async function viewMintaPublik() {
+    const dev = await idHP();
+    document.body.innerHTML = pubWrap('Permintaan APD karyawan baru', '<div class="loading">Memuat…</div>');
+    let ref;
+    try { ref = await A().q(A().sb.rpc('apd_publik_ref')); } catch (e) { $('.pub-main').innerHTML = '<div class="note err">' + esc(A().errMsg(e)) + '</div>'; return; }
+    const riwayat = ls.get('apd_minta_saya', []);
+    const isiUk = a => a.pakai_ukuran && (a.ukuran || []).length
+      ? '<select name="uk_' + esc(a.kode) + '"><option value="">ukuran…</option>' + a.ukuran.map(u => '<option>' + esc(u) + '</option>').join('') + '</select>'
+      : '<input name="uk_' + esc(a.kode) + '" placeholder="ukuran (opsional)">';
+    $('.pub-main').innerHTML = '<p class="small muted">Diisi oleh <b>atasan</b> karyawan baru (tanpa akun). Permintaan langsung diteruskan ke <b>SPV SHE</b> untuk disetujui, lalu APD diserahkan oleh tim SHE.</p>' +
+      (riwayat.length ? '<details class="ba-saya"><summary>Permintaan yang pernah dikirim dari HP ini (' + riwayat.length + ')</summary>' + riwayat.slice(-8).reverse().map(r => '<div class="ba-saya-row"><b>' + esc(r.nomor) + '</b> · ' + esc(r.nama) + ' · <a href="?apd_baru_status=' + esc(r.token) + '">Lihat status</a></div>').join('') + '</details>' : '') +
+      '<form id="fmt" class="form" autocomplete="off">' +
+      '<fieldset><legend>1. Data karyawan baru</legend>' +
+        '<label class="lbl">Nama lengkap<input name="nama" required minlength="3"></label>' +
+        '<div class="grid2"><label class="lbl">NPK <small class="muted">(bila sudah ada)</small><input name="npk" inputmode="numeric"></label><label class="lbl">NIK KTP <small class="muted">(opsional)</small><input name="nik_ktp" inputmode="numeric" maxlength="16"></label></div>' +
+        '<div class="grid2"><label class="lbl">Perusahaan<select name="perusahaan_id" required><option value="">— pilih —</option>' + ref.perusahaan.map(p => '<option value="' + p.id + '">' + esc(p.nama) + '</option>').join('') + '</select></label>' +
+        '<label class="lbl">Departemen<input name="departemen" list="dlist" placeholder="mis. Reklamasi"><datalist id="dlist"></datalist></label></div>' +
+        '<div class="grid2"><label class="lbl">Jabatan<input name="jabatan" required></label><label class="lbl">Tanggal masuk kerja<input type="date" name="tgl_masuk" required value="' + new Date().toISOString().slice(0, 10) + '"></label></div></fieldset>' +
+      '<fieldset><legend>2. APD yang diminta</legend><p class="small muted">Paket standar sudah dicentang; sesuaikan bila perlu. Ukuran wajib untuk sepatu & rompi.</p><div class="serah-grid">' +
+        ref.apd.map(a => '<label class="serah-it"><input type="checkbox" name="apd" value="' + esc(a.kode) + '"' + (STANDAR.includes(a.kode) ? ' checked' : '') + '> <b>' + esc(a.nama) + '</b><small>' + (a.pakai_ukuran ? 'pakai ukuran' : '&nbsp;') + '</small>' + isiUk(a) + '</label>').join('') + '</div>' +
+        '<label class="lbl">Catatan <small class="muted">(opsional)</small><textarea name="catatan" rows="2" placeholder="mis. ditempatkan di area pit, perlu sepatu karet"></textarea></label></fieldset>' +
+      '<fieldset><legend>3. Atasan yang mengajukan</legend><div class="grid2"><label class="lbl">Nama atasan<input name="pengaju_nama" required minlength="3" value="' + esc(ls.get('apd_atasan', {}).nama || '') + '"></label>' +
+        '<label class="lbl">Jabatan<input name="pengaju_jabatan" required value="' + esc(ls.get('apd_atasan', {}).jabatan || '') + '"></label></div><div class="lbl">Tanda tangan atasan</div><div id="ttd"></div></fieldset>' +
+      '<div class="actions"><button class="btn primary" id="kirim">Kirim ke SPV SHE</button><a class="btn ghost" href="./">Batal</a></div></form>';
+    const f = $('#fmt'), pad = padTtd($('#ttd'));
+    f.perusahaan_id.onchange = () => { $('#dlist').innerHTML = ref.departemen.filter(d => d.p === +f.perusahaan_id.value).map(d => '<option value="' + esc(d.nama) + '">').join(''); };
+    f.onsubmit = async e => {
+      e.preventDefault(); const b = $('#kirim');
+      const items = $$('input[name=apd]:checked', f).map(c => ({ jenis_kode: c.value, ukuran: (f['uk_' + c.value].value || '').trim() }));
+      if (!items.length) return A().toast('Centang minimal satu APD', 'err');
+      const kurang = items.filter(i => ref.apd.find(a => a.kode === i.jenis_kode).pakai_ukuran && !i.ukuran);
+      if (kurang.length) return A().toast('Isi ukuran: ' + kurang.map(i => ref.apd.find(a => a.kode === i.jenis_kode).nama).join(', '), 'err');
+      if (pad.kosong()) return A().toast('Tanda tangan atasan wajib', 'err');
+      ls.set('apd_atasan', { nama: f.pengaju_nama.value.trim(), jabatan: f.pengaju_jabatan.value.trim() });
+      const p = { perangkat_id: dev, client_id: (crypto.randomUUID ? crypto.randomUUID() : dev + '-' + Date.now()), nama: f.nama.value.trim(), npk: f.npk.value.trim(), nik_ktp: f.nik_ktp.value.trim(),
+        perusahaan_id: +f.perusahaan_id.value, departemen: f.departemen.value.trim(), jabatan: f.jabatan.value.trim(), tgl_masuk: f.tgl_masuk.value, items, catatan: f.catatan.value.trim(),
+        pengaju_nama: f.pengaju_nama.value.trim(), pengaju_jabatan: f.pengaju_jabatan.value.trim(), ttd: pad.data() };
+      A().busy(b, true, 'Mengirim…');
+      try {
+        const r = await A().q(A().sb.rpc('apd_minta_kirim', { p }));
+        const rw = ls.get('apd_minta_saya', []); rw.push({ nomor: r.nomor, token: r.token, nama: p.nama.toUpperCase(), at: new Date().toISOString() }); ls.set('apd_minta_saya', rw.slice(-30));
+        $('.pub-main').innerHTML = '<div class="note ok"><b>Permintaan ' + esc(r.nomor) + ' terkirim ke SPV SHE.</b><br>' + esc(p.nama.toUpperCase()) + ' · ' + items.length + ' APD.</div>' +
+          '<p>Status bisa dicek kapan saja lewat tautan ini (simpan / kirim ke karyawan):</p><p class="break"><a href="?apd_baru_status=' + esc(r.token) + '">' + esc(urlStatusM(r.token)) + '</a></p>' +
+          '<div class="actions"><a class="btn primary" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent('Status permintaan APD ' + r.nomor + ' (' + p.nama.toUpperCase() + '):\n' + urlStatusM(r.token)) + '">Bagikan via WhatsApp</a>' +
+          '<a class="btn ghost" href="./?apd_baru=1">Ajukan karyawan lain</a><a class="btn ghost" href="./">Ke halaman masuk</a></div>';
+        window.scrollTo(0, 0);
+      } catch (er) { A().toast(A().errMsg(er), 'err'); A().busy(b, false); }
+    };
+  }
+
+  async function viewMintaStatus(token) {
+    document.body.innerHTML = pubWrap('Status permintaan APD', '<div class="loading">Memuat…</div>');
+    try {
+      const m = await A().q(A().sb.rpc('apd_minta_status', { p_token: token }));
+      $('.pub-main').innerHTML = '<div class="head-badges">' + stM(m.status) + (m.diserahkan_at ? ' <span class="badge ok">APD sudah diserahkan</span>' : '') + '</div><h2>' + esc(m.nomor) + '</h2>' +
+        '<table class="ba-tabel"><tr><th>Karyawan</th><td>' + esc(m.nama) + '</td></tr><tr><th>Jabatan</th><td>' + esc(m.jabatan) + ' · ' + esc(m.perusahaan || '') + '</td></tr><tr><th>Diajukan</th><td>' + esc(m.pengaju_nama) + ' · ' + tgl(m.created_at) + '</td></tr>' +
+        (m.she_at ? '<tr><th>SPV SHE</th><td>' + esc(m.she_nama || '') + ' · ' + tgl(m.she_at) + '</td></tr>' : '') + '</table>' +
+        (m.status === 'ditolak' ? '<div class="note err">Ditolak: ' + esc(m.alasan_tolak || '-') + '</div>' : '') +
+        '<table class="tbl"><thead><tr><th>APD</th><th>Ukuran</th><th>Diserahkan</th></tr></thead><tbody>' + m.items.map(i => '<tr><td>' + esc(i.nama) + '</td><td>' + esc(i.ukuran || '-') + '</td><td>' + (i.diserahkan_at ? tgl(i.diserahkan_at) : '-') + '</td></tr>').join('') + '</tbody></table>' +
+        '<div class="actions"><a class="btn ghost" href="./">Ke halaman masuk</a></div>';
+    } catch (e) { $('.pub-main').innerHTML = '<div class="note err">' + esc(A().errMsg(e)) + '</div>'; }
+  }
+
+  async function viewDaftarMinta(v, params) {
+    const st = params.get('st') ?? 'proses';
+    let qy = A().sb.from('apd_minta').select('id,nomor,nama,jabatan,perusahaan_id,status,pengaju_nama,diserahkan_at,created_at,karyawan_id,apd_minta_item(jenis_kode,diserahkan_at)').order('created_at', { ascending: false }).limit(300);
+    if (st === 'proses') qy = qy.eq('status', 'menunggu_she'); else if (st === 'serah') qy = qy.eq('status', 'disetujui').is('diserahkan_at', null); else if (st) qy = qy.eq('status', st);
+    const [rows, jenis] = await Promise.all([A().q(qy), jenisList()]);
+    const nmJ = k => (jenis.find(j => j.kode === k) || {}).nama || k, nmP = id => ((A().state.perusahaan || []).find(p => p.id === id) || {}).nama || '';
+    const link = location.origin + location.pathname + '?apd_baru=1';
+    v.innerHTML = '<div class="page-head"><div><h1>APD</h1><div class="muted">Permintaan APD karyawan baru: diisi atasan tanpa akun → SPV SHE setuju &amp; tanda tangan → karyawan terdaftar → SHE serahkan APD.</div></div>' +
+      '<div class="actions"><button class="btn" id="bagiM">Bagikan link form</button></div></div>' + tabs('minta') +
+      '<div class="filters"><select id="fstm">' + [['proses', 'Menunggu SPV SHE'], ['serah', 'Disetujui — APD belum diserahkan'], ['disetujui', 'Disetujui'], ['ditolak', 'Ditolak'], ['', 'Semua']].map(([k, t]) => '<option value="' + k + '"' + (k === st ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></div>' +
+      (rows.length ? '<div class="apd-list">' + rows.map(r => { const it = r.apd_minta_item || [];
+        return '<a class="row" href="#/apd/minta/' + r.id + '"><div><b>' + esc(r.nama) + '</b> · ' + esc(r.jabatan) + '<small>' + esc(r.nomor) + ' · ' + esc(nmP(r.perusahaan_id)) + ' · diajukan ' + esc(r.pengaju_nama) + ' · ' + tgl(r.created_at) + '</small><small>' + esc(it.map(i => nmJ(i.jenis_kode)).join(', ')) + '</small></div>' +
+          '<div>' + stM(r.status) + (r.status === 'disetujui' ? (r.diserahkan_at ? ' <span class="badge ok">diserahkan</span>' : ' <span class="badge warn">' + it.filter(i => !i.diserahkan_at).length + ' APD belum diserahkan</span>') : '') + '</div></a>'; }).join('') + '</div>'
+        : '<div class="empty">Tidak ada permintaan pada filter ini.</div>');
+    $('#fstm').onchange = e => { location.hash = '#/apd/minta?st=' + e.target.value; };
+    $('#bagiM').onclick = () => {
+      const m = A().modal('<div class="modal-head"><b>Link form permintaan APD karyawan baru</b><button class="icon-btn" data-x aria-label="Tutup">✕</button></div>' +
+        '<p>Bagikan ke para atasan / section head. Form diisi tanpa akun; juga ada tombolnya di halaman masuk.</p><p class="break"><b>' + esc(link) + '</b></p>' +
+        '<div class="actions"><a class="btn primary" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent('Form permintaan APD karyawan baru (diisi atasan, tanpa login):\n' + link) + '">Bagikan via WhatsApp</a><button class="btn" id="salinM">Salin</button></div>');
+      $('#salinM', m).onclick = async () => { try { await navigator.clipboard.writeText(link); A().toast('Disalin'); } catch (e) { A().toast('Salin manual', 'err'); } };
+    };
+  }
+
+  async function viewMintaDetail(v, id, params) {
+    const [[m], items, file, jenis] = await Promise.all([A().q(A().sb.from('apd_minta').select('*').eq('id', id)),
+      A().q(A().sb.from('apd_minta_item').select('jenis_kode,ukuran,diserahkan_at').eq('minta_id', id)), A().q(A().sb.from('apd_minta_file').select('jenis,data').eq('minta_id', id)), jenisList()]);
+    if (!m) { v.innerHTML = '<div class="empty">Permintaan tidak ditemukan.</div>'; return; }
+    const nmJ = k => (jenis.find(j => j.kode === k) || {}).nama || k, per = ((A().state.perusahaan || []).find(p => p.id === m.perusahaan_id) || {}).nama || '';
+    items.sort((x, y) => jenis.findIndex(j => j.kode === x.jenis_kode) - jenis.findIndex(j => j.kode === y.jenis_kode));
+    const ttd = k => (file.find(x => x.jenis === k) || {}).data;
+    const tabelApd = '<table class="tbl"><thead><tr><th>APD</th><th>Ukuran</th>' + (m.status === 'disetujui' ? '<th>Diserahkan</th>' : '') + '</tr></thead><tbody>' +
+      items.map(i => '<tr><td>' + esc(nmJ(i.jenis_kode)) + '</td><td>' + esc(i.ukuran || '-') + '</td>' + (m.status === 'disetujui' ? '<td>' + (i.diserahkan_at ? tgl(i.diserahkan_at) : '<b>belum</b>') + '</td>' : '') + '</tr>').join('') + '</tbody></table>';
+    const data = '<table class="ba-tabel"><tr><th>Nomor</th><td>' + esc(m.nomor) + '</td></tr><tr><th>Nama</th><td>' + esc(m.nama) + '</td></tr><tr><th>NPK / NIK KTP</th><td>' + esc(m.npk || '-') + ' / ' + esc(m.nik_ktp || '-') + '</td></tr>' +
+      '<tr><th>Jabatan</th><td>' + esc(m.jabatan) + (m.departemen ? ' · ' + esc(m.departemen) : '') + '</td></tr><tr><th>Perusahaan</th><td>' + esc(per) + '</td></tr><tr><th>Tanggal masuk</th><td>' + (m.tgl_masuk ? tglPanjang(m.tgl_masuk) : '-') + '</td></tr>' +
+      (m.catatan ? '<tr><th>Catatan</th><td>' + esc(m.catatan) + '</td></tr>' : '') + '</table>';
+    if (params.get('cetak')) {
+      v.innerHTML = '<div class="no-print page-head"><div><a href="#/apd/minta/' + m.id + '" class="back">‹ Kembali</a><h1>Cetak ' + esc(m.nomor) + '</h1></div><div class="actions"><button class="btn primary" onclick="window.print()">🖨 Cetak / Simpan PDF</button></div></div>' +
+        '<div class="ba-cetak"><section class="ba-hal"><header class="ba-kop"><img src="img/pkg-logo-teks.png" alt=""><div><h2>PERMINTAAN ALAT PELINDUNG DIRI (APD)<br>KARYAWAN BARU</h2><div class="small">No. ' + esc(m.nomor) + '</div></div></header>' +
+        '<div class="ba-kotak">' + data + '</div><h4>APD yang diminta</h4>' + tabelApd +
+        '<p class="ba-penutup">Demikian permintaan APD untuk karyawan baru ini dibuat untuk dipergunakan sebagaimana mestinya.</p><p>Muara Teweh, ' + tglPanjang(m.created_at) + '</p>' +
+        '<div class="ttd3 cetak">' + kotakTtd('Diajukan oleh,', 'Atasan / ' + (m.pengaju_jabatan || ''), m.pengaju_nama, ttd('ttd_pengaju')) + kotakTtd('Disetujui oleh,', 'SPV SHE', m.she_nama, ttd('ttd_she')) +
+          kotakTtd('Diterima oleh,', 'Karyawan', m.nama, null) + '</div></section></div>';
+      return;
+    }
+    v.innerHTML = '<div class="page-head"><div><a href="#/apd/minta" class="back">‹ Permintaan karyawan baru</a><h1>Permintaan APD karyawan baru</h1><div class="head-badges">' + stM(m.status) +
+      (m.status === 'disetujui' ? (m.diserahkan_at ? ' <span class="badge ok">APD sudah diserahkan</span>' : ' <span class="badge warn">APD belum diserahkan semua</span>') : '') + '</div></div>' +
+      '<div class="actions"><a class="btn" href="#/apd/minta/' + m.id + '?cetak=1">🖨 Cetak</a>' + (m.karyawan_id ? '<a class="btn ghost" href="#/apd/k/' + m.karyawan_id + '">APD karyawan</a>' : '') + '</div></div>' +
+      '<div class="box">' + data + '<h4>APD yang diminta</h4>' + tabelApd + '</div>' +
+      '<div class="box"><h3>Persetujuan</h3><div class="ttd3">' + kotakTtd('Diajukan oleh', 'Atasan — ' + (m.pengaju_jabatan || ''), m.pengaju_nama, ttd('ttd_pengaju'), m.created_at) +
+        kotakTtd('Disetujui oleh', 'SPV SHE', m.she_nama, ttd('ttd_she'), m.she_at, m.status === 'menunggu_she' ? 'menunggu' : null) + '</div>' +
+        (m.she_catatan ? '<p class="small">Catatan SPV SHE: ' + esc(m.she_catatan) + '</p>' : '') + (m.status === 'ditolak' ? '<div class="note err">Ditolak: ' + esc(m.alasan_tolak || '-') + '</div>' : '') +
+        (m.status === 'menunggu_she' && bolehSetuju() ? '<form id="fmshe" class="form"><h4>Keputusan SPV SHE</h4><label class="lbl">Catatan <small class="muted">(wajib bila menolak)</small><textarea name="catatan" rows="2"></textarea></label>' +
+          '<div class="lbl">Tanda tangan SPV SHE <small class="muted">— wajib untuk menyetujui</small></div><div id="ttdm"></div>' +
+          '<div class="actions"><button class="btn primary" value="setuju">✓ Setujui — daftarkan karyawan</button><button class="btn danger" value="tolak">Tolak</button></div></form>'
+          : m.status === 'menunggu_she' ? '<div class="note">Menunggu persetujuan SPV SHE.</div>' : '') +
+        (m.status === 'disetujui' && !m.diserahkan_at && m.karyawan_id ? '<div class="actions"><a class="btn primary" href="#/apd/k/' + m.karyawan_id + '?serah=' + items.filter(i => !i.diserahkan_at).map(i => i.jenis_kode).join(',') + '&uk=' + encodeURIComponent(JSON.stringify(Object.fromEntries(items.map(i => [i.jenis_kode, i.ukuran || ''])))) + '">Catat penyerahan APD</a></div>' : '') +
+      '</div><div class="box small muted">Dikirim ' + tgl(m.created_at) + ' ' + jamWib(m.created_at) + (m.ip ? ' · IP ' + esc(m.ip) : '') + (m.perangkat_id ? ' · perangkat ' + esc(m.perangkat_id.slice(0, 8)) : '') + '</div>';
+    const f = $('#fmshe'); if (!f) return;
+    const pad = padTtd($('#ttdm')); let aksi = 'setuju';
+    $$('button', f).filter(x => x.value).forEach(x => x.onclick = () => { aksi = x.value; });
+    f.onsubmit = async e => {
+      e.preventDefault(); const btn = $('button[value=' + aksi + ']', f);
+      if (aksi === 'tolak' && f.catatan.value.trim().length < 3) return A().toast('Isi alasan penolakan', 'err');
+      if (aksi === 'setuju' && pad.kosong()) return A().toast('Tanda tangan SPV SHE wajib sebelum menyetujui', 'err');
+      A().busy(btn, true);
+      try { await A().q(A().sb.rpc('apd_minta_she_putus', { p_id: m.id, p_setuju: aksi === 'setuju', p_catatan: f.catatan.value.trim() || null, p_ttd: pad.data() }));
+        A().toast(aksi === 'setuju' ? 'Disetujui — karyawan terdaftar, silakan catat penyerahan APD' : 'Permintaan ditolak'); A().route();
+      } catch (er) { A().toast(A().errMsg(er), 'err'); A().busy(btn, false); }
+    };
+  }
+
+  window.Apd = { viewPublik, viewAtasan, view, viewMintaPublik, viewMintaStatus };
 })();
