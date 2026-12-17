@@ -124,7 +124,8 @@
     if (isShe()) nav.push(['cetak-antrean', 'Antrean cetak <i class="nbadge" id="antreN"></i>']);
     if (canScan()) nav.push(['scan', 'Scan']);
     nav.push(['pelanggaran', 'Pelanggaran']);
-    if (isShe() || role() === 'gudang') nav.push(['apd', 'APD']);
+    if (isShe() || role() === 'gudang') nav.push(['apd', 'APD'], ['gudang', 'Gudang <i class="nbadge" id="gudN"></i>']);
+    if (isShe() || ['viewer', 'gudang'].includes(role())) nav.push(['dashboard', 'Dashboard']);
     nav.splice(0, 0, ['hazard', 'Hazard']);
     if (canApprove()) nav.push(['akun', 'Akun']);
     document.body.innerHTML =
@@ -177,6 +178,8 @@
       if (parts[0] === 'pelanggaran') return await viewPelanggaran(v, params);
       if (parts[0] === 'hazard') return await Hazard.view(v, parts, params);
       if (parts[0] === 'apd') return await Apd.view(v, parts, params);
+      if (parts[0] === 'gudang') return await Gudang.view(v, parts, params);
+      if (parts[0] === 'dashboard') return await Dash.view(v, parts, params);
       if (parts[0] === 'ujian') return await Ujian.viewBank(v);
       if (parts[0] === 'akun' && canApprove()) return await viewAkun(v, params);
       v.innerHTML = '<p>Halaman tidak ditemukan.</p>';
@@ -516,6 +519,8 @@
   async function hitungAntrean() {
     const el = $('#antreN'); if (!el || !isShe()) return;
     try { const { count } = await sb.from('kimper').select('id', { count: 'exact', head: true }).eq('antre_cetak', true); el.textContent = count || ''; } catch (e) { /* offline */ }
+    const g = $('#gudN'); if (g) try { const { data } = await sb.from('v_gudang_stok').select('stok,minimum,jenis').eq('aktif', true).eq('jenis', 'habis_pakai');
+      const n = (data || []).filter(b => +b.stok < +b.minimum).length; g.textContent = n || ''; g.title = n ? n + ' barang di bawah minimum' : ''; } catch (e) { /* offline */ }
   }
   async function viewAntrean(v, params) {
     if (!isShe()) { v.innerHTML = '<div class="empty">Khusus tim SHE.</div>'; return; }
