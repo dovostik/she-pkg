@@ -338,22 +338,34 @@
     if (!bisaUbah(r)) return;
     const pewDef = (A().state.profile?.nama || '') + ' (SHE)';
     const form = (x, s) => {
-      x = x || {}; const qa = (x.qa && x.qa.length ? x.qa : [{ t: 'Ceritakan kronologi kejadian dari awal.', j: '' }, { t: 'Apa yang Anda lakukan sesaat sebelum kejadian?', j: '' }, { t: '', j: '' }]);
+      x = x || {}; const peran0 = x.peran || s?.peran || 'saksi';
       const m = A().modal('<div class="modal-head"><b>' + (x.id ? 'Ubah interview' : 'Catat interview') + '</b><button class="icon-btn" data-x aria-label="Tutup">✕</button></div><form id="fiv" class="form">' +
         '<div class="grid2"><label class="lbl">Nama yang diwawancara<input name="nama" required value="' + esc(x.nama || s?.nama || '') + '"></label><label class="lbl">Peran<select name="peran">' + Object.entries(PERAN).map(([k, t]) => '<option value="' + k + '"' + ((x.peran || s?.peran) === k ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></label></div>' +
         '<div class="grid2"><label class="lbl">Jabatan<input name="jabatan" value="' + esc(x.jabatan || s?.jabatan || '') + '"></label><label class="lbl">Waktu<input type="datetime-local" name="waktu" required value="' + (x.waktu ? new Date(new Date(x.waktu).getTime() + 7 * 36e5).toISOString().slice(0, 16) : new Date(Date.now() + 7 * 36e5).toISOString().slice(0, 16)) + '"></label></div>' +
         '<div class="grid2"><label class="lbl">Pewawancara (SHE + atasan pelaku)<input name="pewawancara" required value="' + esc(x.pewawancara || pewDef) + '"></label><label class="lbl">Tempat<input name="tempat" value="' + esc(x.tempat || 'Ruang SHE') + '"></label></div>' +
-        '<div class="lbl">Tanya jawab</div><div id="qa"></div><button type="button" class="btn sm ghost" id="qaT">+ Pertanyaan</button>' +
+        '<div class="lbl">Tanya jawab <small class="muted">— pertanyaan sudah disiapkan sesuai peran; cukup tulis jawabannya. Pertanyaan yang tidak dijawab tidak disimpan.</small></div><div id="qa"></div><button type="button" class="btn sm ghost" id="qaT">+ Pertanyaan tambahan</button>' +
         '<label class="lbl">Kesimpulan interview<textarea name="ringkasan" rows="3">' + esc(x.ringkasan || '') + '</textarea></label>' +
         '<div class="lbl">Tanda tangan yang diwawancara <small class="muted">(opsional)</small></div><div id="ivt"></div>' +
         '<div class="actions"><button class="btn primary">Simpan</button><button type="button" class="btn ghost" data-x>Batal</button></div></form>');
-      const qaEl = $('#qa', m); const baris = q => { qaEl.insertAdjacentHTML('beforeend', '<div class="qa-b"><input placeholder="Pertanyaan" value="' + esc(q.t) + '"><textarea rows="2" placeholder="Jawaban">' + esc(q.j) + '</textarea><button type="button" class="icon-btn" aria-label="Hapus">✕</button></div>'); $('.qa-b:last-child button', qaEl).onclick = e => e.target.closest('.qa-b').remove(); };
-      qa.forEach(baris); $('#qaT', m).onclick = () => baris({ t: '', j: '' });
+      const qaEl = $('#qa', m), fP = $('select[name=peran]', m);
+      const baris = (q, bebas) => { qaEl.insertAdjacentHTML('beforeend', '<div class="qa-b' + (bebas ? ' bebas' : '') + '"><span class="qa-no"></span>' +
+          (bebas ? '<input placeholder="Tulis pertanyaan" value="' + esc(q.t) + '">' : '<div class="qa-t">' + esc(q.t) + '</div>') +
+          '<textarea rows="2" placeholder="Jawaban…">' + esc(q.j || '') + '</textarea>' + (bebas ? '<button type="button" class="icon-btn" aria-label="Hapus">✕</button>' : '') + '</div>');
+        const el = qaEl.lastElementChild, bt = $('button', el); if (bt) bt.onclick = () => { el.remove(); nomori(); }; nomori(); };
+      const nomori = () => $$('.qa-b', qaEl).forEach((d, i) => { $('.qa-no', d).textContent = (i + 1) + '.'; });
+      const isiTemplate = pr => { qaEl.innerHTML = ''; (TANYA[pr] || TANYA.saksi).forEach(t => baris({ t, j: '' })); };
+      if (x.qa && x.qa.length) x.qa.forEach(q => baris(q)); else isiTemplate(peran0);
+      fP.onchange = () => { const ada = $$('.qa-b textarea', qaEl).some(t => t.value.trim());
+        if (ada && !confirm('Ganti daftar pertanyaan sesuai peran ' + PERAN[fP.value] + '? Jawaban yang sudah ditulis akan hilang.')) return; isiTemplate(fP.value); };
+      $('#qaT', m).onclick = () => { baris({ t: '', j: '' }, true); $('.qa-b:last-child input', qaEl).focus(); };
+      if (x.qa && x.qa.length) { const sudah = new Set(x.qa.map(q => q.t)); const sisa = (TANYA[peran0] || []).filter(t => !sudah.has(t));
+        if (sisa.length) { qaEl.insertAdjacentHTML('beforeend', '<button type="button" class="btn sm ghost" id="qaSisa">+ Tampilkan ' + sisa.length + ' pertanyaan template yang belum dijawab</button>');
+          $('#qaSisa', qaEl).onclick = e => { e.target.remove(); sisa.forEach(t => baris({ t, j: '' })); }; } }
       const pad = P().padTtd($('#ivt', m));
       $('#fiv', m).onsubmit = async e => {
         e.preventDefault(); const f = e.target, b = $('button.primary', f);
-        const qs = $$('.qa-b', qaEl).map(d => ({ t: $('input', d).value.trim(), j: $('textarea', d).value.trim() })).filter(q => q.t || q.j);
-        if (!qs.length && f.ringkasan.value.trim().length < 5) return A().toast('Isi tanya jawab atau kesimpulan', 'err');
+        const qs = $$('.qa-b', qaEl).map(d => ({ t: ($('input', d)?.value ?? $('.qa-t', d).textContent).trim(), j: $('textarea', d).value.trim() })).filter(q => q.j);
+        if (!qs.length && f.ringkasan.value.trim().length < 5) return A().toast('Tulis jawaban minimal satu pertanyaan, atau kesimpulan', 'err');
         const row = { investigasi_id: r.id, nama: f.nama.value.trim().toUpperCase(), peran: f.peran.value, jabatan: f.jabatan.value.trim() || null, waktu: new Date(f.waktu.value + ':00+07:00').toISOString(), pewawancara: f.pewawancara.value.trim(), tempat: f.tempat.value.trim() || null, qa: qs, ringkasan: f.ringkasan.value.trim() || null, statement_id: x.statement_id || s?.id || null, urut: x.urut || (iv.length + 1) };
         if (!pad.kosong()) row.ttd = pad.data();
         A().busy(b, true);
@@ -370,6 +382,56 @@
     const dari = new URLSearchParams(location.hash.split('?')[1] || '').get('dari'); if (dari) { const s = st.find(x => x.id === dari); if (s) form(null, s); }
   }
 
+  // template pertanyaan interview per peran — investigator cukup menulis jawaban
+  const TANYA = {
+    pelaku: ['Sudah berapa lama Anda bekerja di jabatan ini dan di site ini?',
+      'Unit / alat apa yang Anda operasikan saat itu? Apakah Mine Permit / SIM Anda masih berlaku untuk unit tersebut?',
+      'Jam berapa Anda mulai bekerja di shift tersebut? Berapa jam Anda tidur / istirahat sebelum masuk kerja?',
+      'Bagaimana kondisi kesehatan Anda saat itu (lelah, mengantuk, sakit, sedang minum obat)?',
+      'Apakah Anda melakukan P2H / pemeriksaan unit sebelum operasi? Apa temuannya?',
+      'Pekerjaan apa yang sedang Anda lakukan sesaat sebelum kejadian, dan siapa yang memberi perintah?',
+      'Ceritakan kronologi kejadian dari awal sampai akhir.',
+      'Di mana posisi Anda, unit Anda, dan unit / orang lain saat kejadian? Berapa kecepatan unit?',
+      'Bagaimana kondisi lingkungan saat itu (cuaca, penerangan, kondisi jalan, jarak pandang, rambu)?',
+      'Apa yang Anda lihat, dengar atau rasakan sesaat sebelum kejadian?',
+      'Tindakan apa yang Anda lakukan untuk menghindari kejadian?',
+      'Apakah ada prosedur / IK untuk pekerjaan ini? Apakah Anda sudah dilatih dan memahaminya?',
+      'APD apa saja yang Anda pakai saat itu?',
+      'Bagaimana komunikasi (radio / pengawas / pemandu) saat itu?',
+      'Menurut Anda, apa penyebab kejadian ini?',
+      'Apa yang Anda lakukan setelah kejadian (melapor ke siapa, jam berapa)?',
+      'Menurut Anda, apa yang perlu dilakukan agar kejadian serupa tidak terulang?'],
+    korban: ['Sudah berapa lama Anda bekerja di jabatan ini dan di site ini?',
+      'Pekerjaan apa yang sedang Anda lakukan saat kejadian, dan siapa yang memberi tugas?',
+      'Ceritakan kronologi kejadian dari awal sampai akhir.',
+      'Di mana posisi Anda saat kejadian?',
+      'Bagian tubuh mana yang cedera dan bagaimana cedera itu terjadi?',
+      'APD apa saja yang Anda pakai saat itu?',
+      'Pertolongan pertama apa yang diberikan, oleh siapa, dan kapan dibawa ke klinik / RS?',
+      'Bagaimana kondisi Anda sebelum bekerja (istirahat, kesehatan)?',
+      'Bagaimana kondisi lingkungan saat itu (cuaca, penerangan, kondisi area)?',
+      'Menurut Anda, apa penyebab kejadian ini?',
+      'Menurut Anda, apa yang perlu dilakukan agar kejadian serupa tidak terulang?'],
+    saksi: ['Apa jabatan Anda dan apa hubungan kerja Anda dengan pelaku / korban?',
+      'Di mana posisi Anda saat kejadian dan berapa jarak Anda dari lokasi?',
+      'Apa yang sedang Anda kerjakan saat itu?',
+      'Apakah Anda melihat kejadian dari awal, atau baru mengetahui setelah kejadian?',
+      'Ceritakan apa yang Anda lihat dan dengar secara langsung.',
+      'Bagaimana kondisi unit / alat dan pelaku yang Anda lihat sebelum kejadian?',
+      'Bagaimana kondisi lingkungan saat itu (cuaca, penerangan, kondisi jalan, jarak pandang)?',
+      'Siapa saja orang lain yang berada di sekitar lokasi?',
+      'Apa yang dilakukan pelaku / orang di lokasi setelah kejadian?',
+      'Menurut Anda, apa penyebab kejadian ini?',
+      'Ada informasi lain yang perlu diketahui tim investigasi?'],
+    lainnya: ['Apa peran Anda terkait pekerjaan / area tersebut (pengawas, atasan, dll.)?',
+      'Instruksi kerja apa yang diberikan sebelum pekerjaan dimulai (briefing / P5M)?',
+      'Di mana Anda saat kejadian dan kapan menerima laporan?',
+      'Bagaimana kondisi area, unit dan pengawasan saat itu?',
+      'Apakah ada prosedur / IK untuk pekerjaan ini, dan apakah pekerja sudah dilatih?',
+      'Tindakan apa yang diambil setelah kejadian?',
+      'Menurut Anda, apa sebab langsung dan sebab dasar kejadian ini?',
+      'Apa rekomendasi perbaikan dari Anda?']
+  };
   /* ---------- formulir laporan lengkap ---------- */
   async function tabLaporan(v, r, head) {
     const files = await A().q(A().sb.from('inv_file').select('id,jenis,keterangan,urut,data').eq('investigasi_id', r.id).order('urut').order('created_at'));
