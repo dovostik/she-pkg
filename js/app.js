@@ -970,6 +970,18 @@
   }
   window.App = { sb, esc, toast, canAjukan, isPic, canApprove, role, fotoUrl, fotoUrls, clearFotoCache, state, q, errMsg, tgl, jam, isShe, canScan, modal, busy, statusBadge, route };
   (async () => {
+    // alamat lama (GitHub Pages) → arahkan ke alamat baru di Cloudflare
+    const BARU = 'https://she-pkg.pages.dev/';
+    if (/\.github\.io$/i.test(location.hostname)) {
+      const tuju = BARU + location.search + location.hash;
+      document.body.innerHTML = '<div class="pindah"><img src="img/pkg-logo-teks.png" alt="" width="120"><h1>SHE PKG sudah pindah alamat</h1>' +
+        '<p>Mulai sekarang buka aplikasi di:</p><p class="pindah-url">she-pkg.pages.dev</p>' +
+        '<a class="btn primary" href="' + esc(tuju) + '">Buka alamat baru</a>' +
+        '<p class="small muted">Bila aplikasi terpasang di HP: hapus aplikasi lama, buka alamat baru di browser, lalu pilih <b>Instal / Tambahkan ke layar utama</b>. Setelah itu login lagi dan aktifkan notifikasi.</p>' +
+        '<p class="small muted" id="hitung">Dialihkan otomatis dalam 8 detik…</p></div>';
+      let n = 8; const t = setInterval(() => { n--; const el = document.getElementById('hitung'); if (el) el.textContent = 'Dialihkan otomatis dalam ' + n + ' detik…'; if (n <= 0) { clearInterval(t); location.replace(tuju); } }, 1000);
+      return;
+    }
     state.recovery = new URLSearchParams(location.search).has('reset');
     const { data } = await sb.auth.getSession(); await setUser(data.session);
     sb.auth.onAuthStateChange(async (ev, session) => {

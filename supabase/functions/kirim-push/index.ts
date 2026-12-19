@@ -12,7 +12,7 @@ Deno.serve(async () => {
   if (!siap) {
     const { data, error } = await sb.rpc('vapid_kunci');
     if (error || !data) return json({ error: 'kunci VAPID belum ada' }, 500);
-    webpush.setVapidDetails('https://dovostik.github.io/she-pkg/', PUB, data as string);
+    webpush.setVapidDetails('https://she-pkg.pages.dev/', PUB, data as string);
     siap = true;
   }
   const kini = new Date().toISOString(), sejak = new Date(Date.now() - 864e5).toISOString();

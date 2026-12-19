@@ -456,3 +456,6 @@ label.busy { opacity: .5; pointer-events: none; }
 .sk-full .dg-pad { max-height: calc(100vh - 150px); width: auto; max-width: 100%; margin: 0 auto; }
 .sk-full .sk-pustaka { max-height: 34vh; overflow-y: auto; }
 body.sk-kunci { overflow: hidden; }
+.pindah { max-width: 460px; margin: 10vh auto; padding: 1.5rem; text-align: center; background: #fff; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 30px rgba(16,24,40,.08); }
+.pindah h1 { font-size: 1.35rem; margin: .8rem 0 .4rem; } .pindah-url { font-size: 1.3rem; font-weight: 800; color: #034896; margin: .2rem 0 1rem; }
+.pindah .btn { display: inline-block; margin-bottom: 1rem; }
