@@ -42,32 +42,8 @@
   const idxLama = s => { const n = thnKerja(s); return n == null ? 0 : n < 1 ? 1 : n > 20 ? 6 : Math.min(5, Math.ceil(n / 5) + 1); };
 
   /* ---------- kanvas diagram (dengan panah Utara yang bisa diputar) ---------- */
-  function padDiagram(wrap) {
-    wrap.innerHTML = '<div class="dg-alat"><button type="button" class="btn sm" data-m="pen">✏️ Gambar</button><button type="button" class="btn sm ghost" data-m="hapus">⌫ Penghapus</button>' +
-      '<button type="button" class="btn sm ghost" data-r>🧭 Putar panah Utara</button><button type="button" class="btn sm ghost" data-c>Bersihkan</button></div>' +
-      '<div class="dg-wrap"><canvas class="dg-pad" width="900" height="600"></canvas><div class="dg-utara" title="Panah Utara"><svg viewBox="0 0 40 56" width="40" height="56"><polygon points="20,2 30,34 20,27 10,34" fill="#b42318"/><text x="20" y="52" text-anchor="middle" font-size="15" font-weight="700" fill="#101828">U</text></svg></div></div>' +
-      '<small class="muted">Gambarkan posisi unit / orang / arah gerak. Putar panah merah agar menunjuk arah Utara sebenarnya.</small>';
-    const c = $('canvas', wrap), g = c.getContext('2d'), ut = $('.dg-utara', wrap); let mode = 'pen', turun = false, last = null, isi = false, sudut = 0;
-    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.lineCap = 'round'; g.lineJoin = 'round';
-    const pos = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height]; };
-    c.addEventListener('pointerdown', e => { turun = true; last = pos(e); c.setPointerCapture(e.pointerId); e.preventDefault(); });
-    c.addEventListener('pointermove', e => { if (!turun) return; const p = pos(e); g.strokeStyle = mode === 'pen' ? '#0b2a6f' : '#fff'; g.lineWidth = mode === 'pen' ? 3.5 : 26;
-      g.beginPath(); g.moveTo(last[0], last[1]); g.lineTo(p[0], p[1]); g.stroke(); last = p; if (mode === 'pen') isi = true; e.preventDefault(); });
-    ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => c.addEventListener(t, () => { turun = false; }));
-    $$('[data-m]', wrap).forEach(b => b.onclick = () => { mode = b.dataset.m; $$('[data-m]', wrap).forEach(x => x.classList.toggle('ghost', x !== b)); });
-    $('[data-r]', wrap).onclick = () => { sudut = (sudut + 45) % 360; ut.style.transform = 'rotate(' + sudut + 'deg)'; };
-    $('[data-c]', wrap).onclick = () => { g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); isi = false; };
-    return {
-      kosong: () => !isi,
-      data: () => {
-        if (!isi) return null;
-        const o = document.createElement('canvas'); o.width = c.width; o.height = c.height; const h = o.getContext('2d'); h.drawImage(c, 0, 0);
-        h.save(); h.translate(c.width - 50, 60); h.rotate(sudut * Math.PI / 180); h.fillStyle = '#b42318'; h.beginPath(); h.moveTo(0, -42); h.lineTo(16, 16); h.lineTo(0, 5); h.lineTo(-16, 16); h.closePath(); h.fill();
-        h.fillStyle = '#101828'; h.font = 'bold 22px sans-serif'; h.textAlign = 'center'; h.fillText('U', 0, 42); h.restore();
-        return o.toDataURL('image/jpeg', .85);
-      }
-    };
-  }
+  const padDiagram = wrap => window.Sketsa.pad(wrap);
+
 
   /* ================= ISIAN TERHUBUNG DATABASE (pilihan & autocomplete) ================= */
   const KAT_ALAT = { DT: 'DT', WT: 'DT', FT: 'DT', LV: 'SRN', BUS: 'SRN', MTR: 'SRN', TRK: 'SRN', EXCA: 'A2B', DOZER: 'A2B', GRADER: 'A2B', COMP: 'A2B', BHL: 'A2B', WL: 'A2B', CRANE: 'OTH', FORK: 'OTH' };
@@ -581,7 +557,7 @@
     const kontrolHTML = x => '<div class="kt-r"><div class="kt-h"><textarea data-f="sebab" rows="2" placeholder="Sebab teridentifikasi"' + dis + '>' + esc(x.sebab || '') + '</textarea>' + (ro ? '' : '<button type="button" class="icon-btn" data-rm aria-label="Hapus">✕</button>') + '</div>' +
       '<div class="kt-g">' + HIER.map(([k, t]) => '<label class="lbl kecil">' + t + '<textarea data-f="' + k + '" rows="2"' + dis + '>' + esc(x[k] || '') + '</textarea></label>').join('') + '</div></div>';
     const fileHTML = j => '<div class="lp-foto edit">' + files.filter(f => f.jenis === j).map(f => '<figure><img src="' + f.data + '" alt=""><figcaption>' + esc(f.keterangan || '') + (ro ? '' : ' <button type="button" class="icon-btn" data-fdel="' + f.id + '" aria-label="Hapus foto">✕</button>') + '</figcaption></figure>').join('') + '</div>' +
-      (ro ? '' : '<label class="btn sm ghost">+ Tambah ' + (j === 'foto_tkp' ? 'foto TKP / unit' : 'sketsa / denah') + '<input type="file" accept="image/*" multiple hidden data-fup="' + j + '"></label>');
+      (ro ? '' : (j === 'sketsa' ? '<button type="button" class="btn sm" id="buatSketsa">✏️ Buat sketsa (gambar tampak atas)</button> ' : '') + '<label class="btn sm ghost">+ ' + (j === 'foto_tkp' ? 'Tambah foto TKP / unit' : 'Unggah foto sketsa / denah') + '<input type="file" accept="image/*" multiple hidden data-fup="' + j + '"></label>');
     v.innerHTML = head + (ro ? '<div class="note">Laporan sudah dikirim — hanya bisa dilihat. Bila atasan / KTT minta revisi, laporan bisa diubah lagi.</div>' : '<p class="small muted">Isi bertahap; tekan <b>Simpan</b> kapan saja. Setelah lengkap, kirim ke atasan di bagian paling bawah.</p>') +
       '<form id="flap" class="form lap-form">' +
       '<section class="box"><h3>1. Data insiden & pelaku</h3>' +
@@ -665,6 +641,15 @@
         await simpan().catch(() => { }); A().toast('Foto ditambahkan'); A().route(); }
       catch (er) { A().toast(A().errMsg(er), 'err'); lbl2.classList.remove('busy'); }
     });
+    $('#buatSketsa').onclick = () => {
+      const m = A().modal('<div class="modal-head"><b>Sketsa kejadian (tampak atas)</b><button class="icon-btn" data-x aria-label="Tutup">✕</button></div><div id="skM"></div>' +
+        '<label class="lbl">Keterangan<input id="skKet" placeholder="mis. Posisi LV R881 & LV R886 saat benturan"></label><div class="actions"><button class="btn primary" id="skSimpan">Simpan sketsa</button><button type="button" class="btn ghost" data-x>Batal</button></div>');
+      m.classList.add('modal-lebar');
+      const sk = padDiagram($('#skM', m));
+      $('#skSimpan', m).onclick = async e => { if (sk.kosong()) return A().toast('Sketsa masih kosong', 'err'); A().busy(e.target, true);
+        try { await simpan().catch(() => { }); await A().q(A().sb.from('inv_file').insert({ investigasi_id: r.id, jenis: 'sketsa', keterangan: $('#skKet', m).value.trim() || null, data: sk.data(), urut: files.length + 1 })); m.remove(); A().toast('Sketsa tersimpan'); A().route(); }
+        catch (er) { A().toast(A().errMsg(er), 'err'); A().busy(e.target, false); } };
+    };
     $$('[data-fdel]', v).forEach(b => b.onclick = async () => { if (!confirm('Hapus foto ini?')) return; try { await simpan().catch(() => { }); await A().q(A().sb.from('inv_file').delete().eq('id', b.dataset.fdel)); A().route(); } catch (er) { A().toast(A().errMsg(er), 'err'); } });
     f.onsubmit = async e => { e.preventDefault(); const b = $('#simpan'); A().busy(b, true); try { await simpan(); A().toast('Laporan tersimpan'); A().route(); } catch (er) { A().toast(A().errMsg(er), 'err'); A().busy(b, false); } };
     const tS = P().padTtd($('#tdSHE')), tK = P().padTtd($('#tdKetua'));

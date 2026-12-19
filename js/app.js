@@ -44,7 +44,8 @@
   function modal(html) {
     const m = document.createElement('div'); m.className = 'modal';
     m.innerHTML = '<div class="modal-box">' + html + '</div>'; document.body.appendChild(m);
-    m.addEventListener('click', e => { if (e.target === m || e.target.closest('[data-x]')) m.remove(); });
+    let mulai = null; m.addEventListener('pointerdown', e => { mulai = e.target; });
+    m.addEventListener('click', e => { if ((e.target === m && mulai === m) || e.target.closest('[data-x]')) m.remove(); });
     return m;
   }
   const statusBadge = s => '<span class="badge st-' + esc(s) + '">' + esc({ aktif: 'Aktif', kadaluarsa: 'Kadaluarsa', diganti: 'Diganti', ditangguhkan: 'Ditangguhkan', dicabut: 'Dicabut', nonaktif: 'Nonaktif' }[s] || s) + '</span>';

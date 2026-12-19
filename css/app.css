@@ -437,3 +437,22 @@ label.busy { opacity: .5; pointer-events: none; }
 .orang-r, .alat-r { align-items: flex-start; } .orang-r select, .alat-r select { min-width: 110px; }
 @media (max-width: 720px) { .orang-r > *, .alat-r > * { flex: 1 1 45% !important; } }
 .cb-tanda.info { color: #034896; }
+/* sketsa tampak atas */
+.sk-alat { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; margin-bottom: .4rem; }
+.sk-alat .seg { margin: 0; } .sk-alat .seg span { padding: .3rem .6rem; font-size: .85rem; }
+.sk-obj-alat { display: inline-flex; flex-wrap: wrap; gap: .2rem; padding: .15rem .3rem; background: #eef4ff; border-radius: 8px; }
+.sk-obj-alat[hidden] { display: none; } .sk-kanan { margin-left: auto; display: inline-flex; flex-wrap: wrap; gap: .2rem; }
+.sk-pustaka { padding: .35rem; margin-bottom: .4rem; border: 1px solid var(--line); border-radius: 8px; background: #fafbfc; }
+.sk-tab { display: flex; gap: .2rem; flex-wrap: wrap; margin-bottom: .35rem; }
+.sk-tab button { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: .2rem .65rem; font: inherit; font-size: .8rem; cursor: pointer; }
+.sk-tab button.on { background: #034896; color: #fff; border-color: #034896; }
+.sk-ikon { display: flex; flex-wrap: wrap; gap: .25rem; } .sk-ikon[hidden] { display: none; }
+.sk-i { width: 66px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: .25rem .15rem; border: 1px solid var(--line); background: #fff; border-radius: 8px; cursor: pointer; font: inherit; }
+.sk-i img { width: 40px; height: 40px; } .sk-i span { font-size: .62rem; line-height: 1.1; text-align: center; color: #344054; }
+.sk-i:hover, .sk-i:focus-visible { border-color: #2563eb; background: #eef4ff; } .sk-i:active { transform: scale(.95); }
+.modal.modal-lebar .modal-box { max-width: 980px; width: 96vw; }
+@media (max-width: 720px) { .sk-kanan { margin-left: 0; } .sk-i { width: 58px; } .sk-i img { width: 34px; height: 34px; } }
+.sk-full { position: fixed; inset: 0; z-index: 300; background: #fff; overflow: auto; padding: .5rem; }
+.sk-full .dg-pad { max-height: calc(100vh - 150px); width: auto; max-width: 100%; margin: 0 auto; }
+.sk-full .sk-pustaka { max-height: 34vh; overflow-y: auto; }
+body.sk-kunci { overflow: hidden; }
