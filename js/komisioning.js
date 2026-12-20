@@ -1,4 +1,4 @@
-/* Komisioning unit (kendaraan / alat berat / mesin).
+/* Commissioning unit (kendaraan / alat berat / mesin).
    PIC SHE kontraktor (CSMU, ABA, …) / PIC HRGA (unit owner HM & HK) mengajukan → tim SHE PKG inspeksi ceklis sesuai form
    → item gagal wajib foto → PIC kirim foto perbaikan → SHE cek ulang item gagal → … → lolos: stiker + QR (cek publik ?kom=TOKEN). */
 (function () {
@@ -9,7 +9,7 @@
   const BLN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
   const tglP = s => { if (!s) return '-'; const d = new Date(new Date(s).toLocaleString('en-US', { timeZone: 'Asia/Jakarta' })); return d.getDate() + ' ' + BLN[d.getMonth()] + ' ' + d.getFullYear(); };
   const tglJ = s => { if (!s) return '-'; const d = new Date(new Date(s).toLocaleString('en-US', { timeZone: 'Asia/Jakarta' })); return d.getDate() + ' ' + BLN[d.getMonth()].slice(0, 3) + ' ' + d.getFullYear() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
-  const ST = { diajukan: 'Menunggu inspeksi', inspeksi: 'Sedang diinspeksi', perlu_perbaikan: 'Perlu perbaikan', perbaikan_dikirim: 'Perbaikan dikirim — menunggu cek ulang', lolos: 'LOLOS komisioning', dicabut: 'Stiker dicabut', batal: 'Dibatalkan' };
+  const ST = { diajukan: 'Menunggu inspeksi', inspeksi: 'Sedang diinspeksi', perlu_perbaikan: 'Perlu perbaikan', perbaikan_dikirim: 'Perbaikan dikirim — menunggu cek ulang', lolos: 'LOLOS commissioning', dicabut: 'Stiker dicabut', batal: 'Dibatalkan' };
   const stB = s => '<span class="badge kom-' + s + '">' + (ST[s] || s) + '</span>';
   const HASIL = { pass: 'Pass', fail: 'Fail', na: 'N/A' };
   const FORM_JENIS = { LV: 'lv', BUS: 'lv', TRK: 'lv', MTR: 'lv', DT: 'dt', WT: 'dt', FT: 'dt', EXCA: 'he', DOZER: 'he', GRADER: 'he', COMP: 'he', BHL: 'he', WL: 'he', CRANE: 'crane' };
@@ -32,7 +32,7 @@
   /* ================= daftar ================= */
   async function view(v, parts, params) {
     const r = role();
-    if (!(A().isShe() || isPicKom() || r === 'viewer')) { v.innerHTML = '<div class="empty">Komisioning untuk tim SHE, PIC SHE kontraktor dan PIC HRGA.</div>'; return; }
+    if (!(A().isShe() || isPicKom() || r === 'viewer')) { v.innerHTML = '<div class="empty">Commissioning untuk tim SHE, PIC SHE kontraktor dan PIC HRGA.</div>'; return; }
     await muat();
     if (parts[1] === 'baru') return formBaru(v);
     if (parts[1]) return detail(v, parts[1], params);
@@ -45,8 +45,8 @@
     const [rows, fails] = await Promise.all([A().q(qy), A().q(A().sb.from('kom_item').select('kom_id').eq('temuan', true).limit(5000))]);
     const nTem = {}; fails.forEach(x => { nTem[x.kom_id] = (nTem[x.kom_id] || 0) + 1; });
     const fNama = k => (FORMS.find(f => f.kode === k) || {}).nama || k;
-    v.innerHTML = '<div class="page-head"><div><h1>Komisioning unit</h1><div class="muted">Kendaraan, alat berat & mesin wajib lolos komisioning sebelum beroperasi.</div></div>' +
-      '<div class="actions">' + (A().isShe() || isPicKom() ? '<a class="btn primary" href="#/komisioning/baru">+ Ajukan komisioning</a>' : '') + '<button class="btn ghost" id="kxls">Export Excel</button></div></div>' +
+    v.innerHTML = '<div class="page-head"><div><h1>Commissioning unit</h1><div class="muted">Kendaraan, alat berat & mesin wajib lolos commissioning sebelum beroperasi.</div></div>' +
+      '<div class="actions">' + (A().isShe() || isPicKom() ? '<a class="btn primary" href="#/komisioning/baru">+ Ajukan commissioning</a>' : '') + '<button class="btn ghost" id="kxls">Export Excel</button></div></div>' +
       '<div class="seg-tab">' + [['tindak', A().isShe() ? 'Perlu tindakan SHE' : 'Perlu perbaikan'], ['aktif', 'Dalam proses'], ['lolos', 'Lolos'], ['tutup', 'Dicabut / batal'], ['semua', 'Semua']].map(([k, t]) => '<a href="#/komisioning?t=' + k + '" class="' + (k === tab ? 'on' : '') + '">' + t + '</a>').join('') + '</div>' +
       '<form class="filters" id="kf"><input name="q" placeholder="Cari nomor lambung / unit" value="' + esc(cari) + '"><button class="btn">Cari</button></form>' +
       (rows.length ? '<div class="apd-list">' + rows.map(k => '<a class="row" href="#/komisioning/' + k.id + '"><div class="grow"><b>' + esc(k.unit_kode) + '</b> <span class="muted small">' + esc([k.jenis_unit, k.type_unit].filter(Boolean).join(' · ')) + '</span>' +
@@ -56,7 +56,7 @@
     $('#kxls').onclick = async e => { A().busy(e.target, true); try {
       const all = await A().q(A().sb.from('kom').select('nomor,owner,perusahaan_id,form_kode,unit_kode,jenis_unit,type_unit,tahun_buat,warna,status,putaran,pengaju_nama,nomor_stiker,lolos_at,lolos_nama,dicabut_alasan,created_at').order('created_at').limit(5000));
       const D = s => s ? new Date(String(s).slice(0, 10) + 'T00:00:00') : '';
-      await Gudang.tulisExcel('Komisioning_unit', [['Komisioning', all.map(k => ({ 'Nomor': k.nomor, 'Tanggal ajuan': D(k.created_at), 'Wilayah IUP': own(k.owner).singkat, 'Perusahaan': perNama(k.perusahaan_id), 'Form': fNama(k.form_kode), 'No. lambung': k.unit_kode, 'Jenis unit': k.jenis_unit || '',
+      await Gudang.tulisExcel('Commissioning_unit', [['Commissioning', all.map(k => ({ 'Nomor': k.nomor, 'Tanggal ajuan': D(k.created_at), 'Wilayah IUP': own(k.owner).singkat, 'Perusahaan': perNama(k.perusahaan_id), 'Form': fNama(k.form_kode), 'No. lambung': k.unit_kode, 'Jenis unit': k.jenis_unit || '',
         'Type': k.type_unit || '', 'Tahun': k.tahun_buat || '', 'Warna': k.warna || '', 'Status': ST[k.status] || k.status, 'Jumlah inspeksi': k.putaran, 'Temuan terbuka': nTem[k.id] || 0, 'No. stiker': k.nomor_stiker || '', 'Tanggal lolos': D(k.lolos_at),
         'Petugas lolos': k.lolos_nama || '', 'Diajukan oleh': k.pengaju_nama || '', 'Alasan cabut': k.dicabut_alasan || '' }))]]);
     } catch (er) { A().toast(A().errMsg(er), 'err'); } A().busy(e.target, false); };
@@ -69,7 +69,7 @@
     const [ju, units] = await Promise.all([A().q(A().sb.from('kimper_jenis_unit').select('kode,nama').eq('aktif', true).order('urut')), A().q(A().sb.from('unit').select('kode,jenis,merk_tipe,perusahaan_id').order('kode').limit(3000))]);
     let fotoUnit = null;
     const jenisList = ju.map(j => ({ kode: j.kode, nama: j.nama, form: FORM_JENIS[j.kode] || 'he' })).concat([{ kode: 'POMPA', nama: 'Unit pompa', form: 'pompa' }, { kode: 'TL', nama: 'Tower lamp', form: 'tower' }]);
-    v.innerHTML = '<div class="page-head"><div><a class="back" href="#/komisioning">‹ Komisioning</a><h1>Ajukan komisioning</h1><div class="muted">Setelah diajukan, tim SHE PKG menjadwalkan inspeksi ceklis di lapangan.</div></div></div>' +
+    v.innerHTML = '<div class="page-head"><div><a class="back" href="#/komisioning">‹ Commissioning</a><h1>Ajukan commissioning</h1><div class="muted">Setelah diajukan, tim SHE PKG menjadwalkan inspeksi ceklis di lapangan.</div></div></div>' +
       '<form id="fk" class="form box"><div class="grid2"><label class="lbl">Perusahaan pemilik unit<select name="per" required>' + (pers.length > 1 ? '<option value="">— pilih —</option>' : '') + pers.map(p => '<option value="' + p.id + '">' + esc(p.nama) + '</option>').join('') + '</select></label>' +
       '<label class="lbl">Jenis unit / mesin<select name="jenis" required><option value="">— pilih —</option>' + FORMS.map(fm => { const js = jenisList.filter(j => j.form === fm.kode); return js.length ? '<optgroup label="' + esc(fm.nama) + '">' + js.map(j => '<option value="' + j.kode + '">' + esc(j.kode + ' — ' + j.nama) + '</option>').join('') + '</optgroup>' : ''; }).join('') + '</select></label></div>' +
       '<div class="lbl">Penempatan wilayah kerja IUP <span class="err">*</span></div><div class="kom-own">' + OWN.map(o => '<label class="kom-own-op"><input type="radio" name="owner" value="' + o.kode + '" required><img src="' + esc(o.logo) + '" alt=""><span>' + esc(o.nama) + '</span></label>').join('') + '</div>' +
@@ -92,7 +92,7 @@
     f.unit.onchange = () => { f.unit.value = f.unit.value.toUpperCase().replace(/\s+/g, ' ').trim(); const u = units.find(x => x.kode === f.unit.value); if (u) { if (u.jenis && !f.jenis.value && jenisList.some(x => x.kode === u.jenis)) { f.jenis.value = u.jenis; f.jenis.onchange(); } if (u.merk_tipe && !f.type.value) f.type.value = u.merk_tipe; if (u.perusahaan_id && pers.some(p => p.id === u.perusahaan_id)) f.per.value = u.perusahaan_id; } };
     const gFoto = () => { $('#fu').innerHTML = (fotoUnit ? '<span class="fthumb besar"><img src="' + fotoUnit + '" alt="Foto unit"><button type="button" id="fuX" aria-label="Hapus">✕</button></span>' : '') +
       '<div class="actions"><button type="button" class="btn sm" id="fuK">📷 Foto unit</button><button type="button" class="btn sm ghost" id="fuG">Galeri</button></div>';
-      $('#fuK').onclick = async () => { const d = await foto('Komisioning · ' + (f.unit.value || 'unit')); if (d) { fotoUnit = d; gFoto(); } };
+      $('#fuK').onclick = async () => { const d = await foto('Commissioning · ' + (f.unit.value || 'unit')); if (d) { fotoUnit = d; gFoto(); } };
       $('#fuG').onclick = async () => { const d = await pilihFile(); if (d) { fotoUnit = d; gFoto(); } };
       const x = $('#fuX'); if (x) x.onclick = () => { fotoUnit = null; gFoto(); }; };
     gFoto();
@@ -124,7 +124,7 @@
     const fotoItem = (iid, jenis, put) => fotos.filter(f => f.item_id === iid && f.jenis === jenis && (put == null || f.putaran === put));
     const temuan = items.filter(i => i.temuan), she = A().isShe(), bisa = boleh(k);
     const langkah = [['Diajukan', true], ['Inspeksi', k.putaran > 0], ['Perbaikan', items.some(i => i.pernah_gagal) ? (k.status === 'lolos' || !temuan.length) : null], ['Lolos', k.status === 'lolos']].filter(x => x[1] !== null);
-    const head = '<div class="page-head"><div><a class="back" href="#/komisioning">‹ Komisioning</a><h1>' + esc(k.unit_kode) + ' <small class="muted">' + esc([k.jenis_unit, k.type_unit].filter(Boolean).join(' · ')) + '</small></h1>' +
+    const head = '<div class="page-head"><div><a class="back" href="#/komisioning">‹ Commissioning</a><h1>' + esc(k.unit_kode) + ' <small class="muted">' + esc([k.jenis_unit, k.type_unit].filter(Boolean).join(' · ')) + '</small></h1>' +
       '<div class="muted">' + esc(k.nomor) + ' · <b>' + esc(own(k.owner).singkat) + '</b> · ' + esc(perNama(k.perusahaan_id)) + ' · ' + esc(fm.nama) + ' (' + esc(fm.no_form || '') + ')</div></div><div>' + stB(k.status) + '</div></div>';
     if (k.status === 'inspeksi' && she) return viewInspeksi(v, k, fm, items, fotos, insp, head);
     let aksi = '';
@@ -138,8 +138,8 @@
       '<ol class="inv-alur">' + langkah.map(([n, ok]) => '<li class="' + (ok ? 'ok' : '') + '"><b>' + n + '</b></li>').join('') + '</ol>' +
       (k.status === 'perlu_perbaikan' ? '<div class="note warn"><b>' + temuan.length + ' temuan belum lolos.</b> ' + (bisa ? 'Perbaiki unit, lalu unggah foto hasil perbaikan untuk setiap temuan di bawah dan tekan <b>Kirim hasil perbaikan</b>.' : 'Menunggu PIC mengirim foto hasil perbaikan.') + '</div>' : '') +
       (k.status === 'perbaikan_dikirim' ? '<div class="note">PIC sudah mengirim foto perbaikan. ' + (she ? 'Periksa fotonya di bawah, lalu lakukan cek ulang langsung ke unit.' : 'Menunggu cek ulang tim SHE.') + '</div>' : '') +
-      (k.status === 'dicabut' ? '<div class="note err"><b>Stiker dicabut ' + tglP(k.dicabut_at) + '</b> — ' + esc(k.dicabut_alasan) + '. Ajukan komisioning ulang setelah diperbaiki.</div>' : '') +
-      (k.status === 'lolos' ? '<div class="note ok"><b>Lolos komisioning ' + tglP(k.lolos_at) + '</b> — nomor stiker <b>' + esc(k.nomor_stiker) + '</b> · petugas ' + esc(k.lolos_nama || '') + '</div>' : '') +
+      (k.status === 'dicabut' ? '<div class="note err"><b>Stiker dicabut ' + tglP(k.dicabut_at) + '</b> — ' + esc(k.dicabut_alasan) + '. Ajukan commissioning ulang setelah diperbaiki.</div>' : '') +
+      (k.status === 'lolos' ? '<div class="note ok"><b>Lolos commissioning ' + tglP(k.lolos_at) + '</b> — nomor stiker <b>' + esc(k.nomor_stiker) + '</b> · petugas ' + esc(k.lolos_nama || '') + '</div>' : '') +
       '<div class="actions">' + aksi + '</div>' +
       '<div class="dgrid"><div class="box"><h3>Data unit</h3><div class="kom-unit"><img src="' + k.foto_unit + '" alt="Foto unit" data-zoom><table class="tbl"><tbody>' +
         [['Wilayah IUP', own(k.owner).nama], ['Perusahaan', perNama(k.perusahaan_id)], ['No. lambung', k.unit_kode], ['Jenis', k.jenis_unit], ['Type / merk', k.type_unit], ['Tahun', k.tahun_buat], ['Warna', k.warna], ['No. rangka', k.no_rangka], ['No. mesin', k.no_mesin], ['Diajukan', (k.pengaju_nama || '') + ' · ' + tglJ(k.created_at)], ['Catatan', k.catatan]]
@@ -199,11 +199,11 @@
       $('#kstat').innerHTML = ringkas(items) + (kosong ? '<span class="muted small">' + kosong + ' item belum dicek</span>' : tanpaFoto.length ? '<span class="err small">' + tanpaFoto.length + ' item gagal belum difoto</span>' : '<span class="ok small">Siap diselesaikan — hasil: <b>' + (gagal.length ? 'TIDAK LOLOS' : 'LOLOS') + '</b></span>');
     };
     const ins = insp.find(x => x.putaran === k.putaran) || {};
-    v.innerHTML = head + '<div class="note">' + (ulang ? '<b>Cek ulang ke-' + (k.putaran - 1) + '</b> — periksa langsung item yang sebelumnya gagal. Item lain tetap lolos; tekan "Tampilkan semua item" bila menemukan masalah baru.' : '<b>Inspeksi komisioning</b> — pilih Pass / Fail / N/A untuk setiap item. Item <b>Fail wajib difoto</b>. Isian tersimpan otomatis.') + '</div>' +
+    v.innerHTML = head + '<div class="note">' + (ulang ? '<b>Cek ulang ke-' + (k.putaran - 1) + '</b> — periksa langsung item yang sebelumnya gagal. Item lain tetap lolos; tekan "Tampilkan semua item" bila menemukan masalah baru.' : '<b>Inspeksi commissioning</b> — pilih Pass / Fail / N/A untuk setiap item. Item <b>Fail wajib difoto</b>. Isian tersimpan otomatis.') + '</div>' +
       '<div class="kom-bar"><div id="kstat"></div>' + (ulang ? '<label class="cek"><input type="checkbox" id="ksemua"> Tampilkan semua item</label>' : '') + '</div><div id="ceklis"></div>' +
-      '<section class="box"><h3>Selesaikan inspeksi</h3><div class="grid2"><label class="lbl">Lokasi pemeriksaan<input id="klok" value="' + esc(ins.lokasi || '') + '" placeholder="mis. Workshop ABA"></label><label class="lbl">Tim komisioning <small class="muted">(nama, pisahkan koma)</small><input id="ktim" value="' + esc((ins.tim || []).map(t => t.nama).join(', ') || A().state.profile?.nama || '') + '"></label></div>' +
+      '<section class="box"><h3>Selesaikan inspeksi</h3><div class="grid2"><label class="lbl">Lokasi pemeriksaan<input id="klok" value="' + esc(ins.lokasi || '') + '" placeholder="mis. Workshop ABA"></label><label class="lbl">Tim commissioning <small class="muted">(nama, pisahkan koma)</small><input id="ktim" value="' + esc((ins.tim || []).map(t => t.nama).join(', ') || A().state.profile?.nama || '') + '"></label></div>' +
       '<label class="lbl">Rekomendasi<textarea id="krek" rows="2" placeholder="mis. Perbaiki lampu sein kiri & ganti ban depan kanan sebelum cek ulang"></textarea></label>' +
-      '<div class="grid2"><div><div class="lbl">Tanda tangan petugas komisioning (wajib)</div><div id="kttd"></div></div><div><label class="lbl">Perwakilan kontraktor / pemilik unit<input id="kwak" placeholder="nama (opsional)"></label><div id="kttw"></div></div></div>' +
+      '<div class="grid2"><div><div class="lbl">Tanda tangan petugas commissioning (wajib)</div><div id="kttd"></div></div><div><label class="lbl">Perwakilan kontraktor / pemilik unit<input id="kwak" placeholder="nama (opsional)"></label><div id="kttw"></div></div></div>' +
       '<div class="actions"><button class="btn primary" id="kselesai">Selesaikan & tetapkan hasil</button></div></section>';
     zoom(v);
     const tp = P().padTtd($('#kttd')), tw = P().padTtd($('#kttw'));
@@ -229,11 +229,11 @@
     $('#kselesai').onclick = async () => {
       const b = $('#kselesai'); if (tp.kosong()) return A().toast('Tanda tangan petugas wajib', 'err');
       const gagal = items.filter(i => i.hasil === 'fail').length;
-      if (!confirm(gagal ? 'Tetapkan TIDAK LOLOS dengan ' + gagal + ' temuan? Temuan dikirim ke PIC untuk diperbaiki.' : 'Semua item lolos. Tetapkan LOLOS komisioning dan terbitkan nomor stiker?')) return;
+      if (!confirm(gagal ? 'Tetapkan TIDAK LOLOS dengan ' + gagal + ' temuan? Temuan dikirim ke PIC untuk diperbaiki.' : 'Semua item lolos. Tetapkan LOLOS commissioning dan terbitkan nomor stiker?')) return;
       A().busy(b, true);
       try { const h = await A().q(A().sb.rpc('kom_selesai', { p_id: k.id, p: { lokasi: $('#klok').value, tim: $('#ktim').value.split(',').map(x => x.trim()).filter(Boolean).map(nama => ({ nama })), rekomendasi: $('#krek').value,
           ttd_petugas: tp.data(), wakil_nama: $('#kwak').value, ttd_wakil: tw.kosong() ? null : tw.data() } }));
-        A().toast(h === 'lolos' ? 'LOLOS komisioning — cetak stiker' : 'Tidak lolos — temuan dikirim ke PIC'); location.hash = '#/komisioning/' + k.id + (h === 'lolos' ? '?stiker=1' : ''); A().route(); }
+        A().toast(h === 'lolos' ? 'LOLOS commissioning — cetak stiker' : 'Tidak lolos — temuan dikirim ke PIC'); location.hash = '#/komisioning/' + k.id + (h === 'lolos' ? '?stiker=1' : ''); A().route(); }
       catch (er) { A().toast(A().errMsg(er), 'err'); A().busy(b, false); }
     };
   }
@@ -257,21 +257,24 @@
   }
 
   /* ================= stiker lolos + QR ================= */
+  const LOGO_HM = '<svg class="ks-hm" viewBox="0 0 300 44" role="img" aria-label="PT Hamparan Mulya"><g fill="#000"><rect x="0" y="0" width="8.6" height="42.5" rx="4.3"/><rect x="7.5" y="18.2" width="13" height="6.2" rx="3.1"/><rect x="19.4" y="0" width="9.2" height="42.5" rx="4.6"/><rect x="30.2" y="0" width="10" height="42.5" rx="5"/><rect x="40.2" y="8.6" width="10" height="26.5" rx="5"/><rect x="50.8" y="0" width="9.6" height="42.5" rx="4.8"/></g><text x="68" y="34" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="27" textLength="230" lengthAdjust="spacingAndGlyphs" fill="#000">PT Hamparan Mulya</text></svg>';
+  const logoOwner = kd => kd === 'HK' ? '<img class="ks-hk" src="img/hk-bw.png" alt="PT Hamparan Karunia">' : LOGO_HM;
+  const tglS = s => { if (!s) return '-'; const d = new Date(new Date(s).toLocaleString('en-US', { timeZone: 'Asia/Jakarta' })); return d.getDate() + ' ' + BLN[d.getMonth()].slice(0, 3) + ' ' + d.getFullYear(); };
   function stikerHTML(k, fm) {
     const url = location.origin + location.pathname + '?kom=' + k.token_qr;
     let qr = ''; try { const q = qrcode(0, 'M'); q.addData(url); q.make(); qr = q.createSvgTag({ cellSize: 3, margin: 0, scalable: true }); } catch (e) { }
-    return '<div class="kom-stiker"><div class="ks-kiri"><span class="ks-logo"><img src="img/' + esc((k.owner || 'hm').toLowerCase()) + '-bw.png" alt="' + esc(own(k.owner).nama) + '"></span><div class="ks-judul"><b>LOLOS</b><span>KOMISIONING</span></div><small>SHE DEPT · PKG</small></div>' +
-      '<div class="ks-data"><div class="ks-u"><small>No. lambung</small><b class="ks-unit">' + esc(k.unit_kode) + '</b></div>' +
+    return '<div class="kom-stiker"><div class="ks-kiri"><div class="ks-judul"><b>LOLOS</b><span>COMMISSIONING</span></div><small>SHE DEPT · PKG</small></div>' +
+      '<div class="ks-data"><div class="ks-own">' + logoOwner(k.owner) + '</div><div class="ks-u"><small>No. lambung</small><b class="ks-unit">' + esc(k.unit_kode) + '</b></div>' +
       '<div><small>Jenis / type</small><b>' + esc([k.jenis_unit, k.type_unit].filter(Boolean).join(' · ') || fm.nama) + '</b></div><div><small>Perusahaan</small><b>' + esc(perNama(k.perusahaan_id)) + '</b></div>' +
-      '<div><small>Tanggal lolos</small><b>' + tglP(k.lolos_at) + '</b></div><div><small>No. stiker</small><b class="nw">' + esc(k.nomor_stiker) + '</b></div></div>' +
-      '<div class="ks-qr">' + qr + '<small>Scan cek keabsahan</small></div>' +
+      '<div class="ks-tgl"><small>Tanggal lolos</small><b>' + tglS(k.lolos_at) + '</b></div></div>' +
+      '<div class="ks-qr">' + qr + '<small>Scan cek keabsahan</small><b class="ks-no">' + esc(k.nomor_stiker) + '</b></div>' +
       '<div class="ks-kaki">WILAYAH IUP ' + esc(own(k.owner).nama.toUpperCase()) + ' — DICABUT BILA BAGIAN KRITIS HILANG / RUSAK</div></div>';
   }
   function cetakStiker(v, k, fm) {
-    if (k.status !== 'lolos') { v.innerHTML = '<div class="empty">Stiker hanya untuk unit yang lolos komisioning.</div>'; return; }
-    const data = () => ({ unit: k.unit_kode, jenis: [k.jenis_unit, k.type_unit].filter(Boolean).join(' · ') || fm.nama, perusahaan: perNama(k.perusahaan_id), tanggal: tglP(k.lolos_at), nomor: k.nomor_stiker,
-      url: location.origin + location.pathname + '?kom=' + k.token_qr, owner_nama: own(k.owner).nama, logoSrc: 'img/' + String(k.owner || 'hm').toLowerCase() + '-bw.png' });
-    v.innerHTML = '<div class="page-head no-print"><div><a class="back" href="#/komisioning/' + k.id + '">‹ ' + esc(k.unit_kode) + '</a><h1>Cetak stiker lolos komisioning</h1>' +
+    if (k.status !== 'lolos') { v.innerHTML = '<div class="empty">Stiker hanya untuk unit yang lolos commissioning.</div>'; return; }
+    const data = () => ({ unit: k.unit_kode, jenis: [k.jenis_unit, k.type_unit].filter(Boolean).join(' · ') || fm.nama, perusahaan: perNama(k.perusahaan_id), tanggal: tglS(k.lolos_at), nomor: k.nomor_stiker, owner: k.owner || 'HM',
+      url: location.origin + location.pathname + '?kom=' + k.token_qr, owner_nama: own(k.owner).nama, logoSrc: k.owner === 'HK' ? 'img/hk-bw.png' : null });
+    v.innerHTML = '<div class="page-head no-print"><div><a class="back" href="#/komisioning/' + k.id + '">‹ ' + esc(k.unit_kode) + '</a><h1>Cetak stiker lolos commissioning</h1>' +
       '<div class="muted">Kertas stiker <b>100 × 50 mm</b> (landscape) · hitam murni untuk printer thermal transfer ribbon resin · 1 stiker per halaman</div></div></div>' +
       '<div class="box no-print kom-cetak"><label class="lbl" style="margin:0">Jumlah stiker<input type="number" id="jml" min="1" max="20" value="1" inputmode="numeric"></label>' +
       '<label class="cek"><input type="checkbox" id="putar"> <span class="small">Putar 90° (centang bila hasil cetak menyamping / terbelah ke 2 stiker — driver kertasnya diatur 50 × 100)</span></label>' +
@@ -280,19 +283,19 @@
       '<div class="kom-lembar">' + stikerHTML(k, fm) + '</div>';
     const jml = () => Math.min(20, Math.max(1, +$('#jml').value || 1));
     $('#sPdf').onclick = async e => { const b = e.target; A().busy(b, true);
-      try { await window.StikerKom.unduhPdf(data(), jml(), 'Stiker komisioning ' + k.unit_kode + ' ' + k.nomor_stiker + ' (' + jml() + ' stiker 100x50)'); A().toast('PDF stiker diunduh'); }
+      try { await window.StikerKom.unduhPdf(data(), jml(), 'Stiker commissioning ' + k.unit_kode + ' ' + k.nomor_stiker + ' (' + jml() + ' stiker 100x50)'); A().toast('PDF stiker diunduh'); }
       catch (er) { A().toast(A().errMsg(er), 'err'); } A().busy(b, false); };
     $('#sLs').onclick = async e => { try { await window.StikerKom.cetakLangsung(stikerHTML(k, fm), jml(), $('#putar').checked, 'Stiker ' + esc(k.unit_kode)); } catch (er) { A().toast(A().errMsg(er), 'err'); } };
   }
 
   /* ================= publik: cek stiker via QR ================= */
   async function viewCek(token) {
-    document.body.innerHTML = P().pubWrap('Cek stiker komisioning', '<div class="loading">Memuat…</div>');
+    document.body.innerHTML = P().pubWrap('Cek stiker commissioning', '<div class="loading">Memuat…</div>');
     const main = () => $('.pub-main');
     try { const d = await A().q(A().sb.rpc('kom_cek', { p_token: token }));
       const ok = d.status === 'lolos';
-      main().innerHTML = '<div class="kom-cek ' + (ok ? 'ok' : 'gagal') + '"><div class="kc-status">' + (ok ? '✓ LOLOS KOMISIONING' : d.status === 'dicabut' ? '✕ STIKER DICABUT' : '✕ TIDAK BERLAKU') + '</div>' +
-        (d.status === 'dicabut' ? '<p>Dicabut ' + tglP(d.dicabut_at) + ': ' + esc(d.dicabut_alasan || '') + '<br><b>Unit tidak boleh beroperasi sebelum komisioning ulang.</b></p>' : '') +
+      main().innerHTML = '<div class="kom-cek ' + (ok ? 'ok' : 'gagal') + '"><div class="kc-status">' + (ok ? '✓ LOLOS COMMISSIONING' : d.status === 'dicabut' ? '✕ STIKER DICABUT' : '✕ TIDAK BERLAKU') + '</div>' +
+        (d.status === 'dicabut' ? '<p>Dicabut ' + tglP(d.dicabut_at) + ': ' + esc(d.dicabut_alasan || '') + '<br><b>Unit tidak boleh beroperasi sebelum commissioning ulang.</b></p>' : '') +
         '<img src="' + d.foto_unit + '" alt="Foto unit" class="kc-foto"><table class="tbl"><tbody>' + [['Wilayah IUP', d.owner_nama], ['No. lambung', d.unit_kode], ['Jenis / type', [d.jenis_unit, d.type_unit].filter(Boolean).join(' · ')], ['Perusahaan', d.perusahaan], ['Form', d.form], ['No. stiker', d.nomor_stiker],
           ['Tanggal lolos', tglP(d.lolos_at)], ['Petugas', d.lolos_nama]].filter(x => x[1]).map(([a, b]) => '<tr><th>' + a + '</th><td>' + esc(b) + '</td></tr>').join('') + '</tbody></table>' +
         '<p class="small muted">Pastikan nomor lambung & foto sama dengan unit di depan Anda.</p></div>';

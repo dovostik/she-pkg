@@ -1,4 +1,4 @@
-/* Stiker lolos komisioning untuk printer label thermal (ribbon resin, hitam murni):
+/* Stiker lolos commissioning untuk printer label thermal (ribbon resin, hitam murni):
    - unduhPdf: PDF vektor jsPDF, halaman pasti 100 × 50 mm landscape, satu stiker per halaman (sama seperti tag QR di WebGIS reklamasi)
    - cetakLangsung: dialog Print dengan halaman terkunci 100 × 50 mm (opsi putar 90° untuk driver yang kertasnya diatur 50 × 100) */
 (function () {
@@ -8,46 +8,52 @@
   const ukuranGbr = src => new Promise(ok => { const i = new Image(); i.onload = () => ok([i.naturalWidth, i.naturalHeight]); i.onerror = () => ok([4, 1]); i.src = src; });
   function matriks(teks) { const q = qrcode(0, 'M'); q.addData(teks); q.make(); const n = q.getModuleCount(), m = []; for (let r = 0; r < n; r++) { const row = []; for (let c = 0; c < n; c++) row.push(q.isDark(r, c)); m.push(row); } return m; }
 
-  /* d = { unit, jenis, perusahaan, tanggal, nomor, url, owner_nama, logo (dataURL), logoWH } */
+  /* logo PT Hamparan Mulya digambar ulang sebagai vektor (viewBox 300 × 44, sama dengan SVG di stiker HTML) */
+  function logoHM(pdf, x, y, h) {
+    const k = h / 44, rr = (rx, ry, w, hh, r) => pdf.roundedRect(x + rx * k, y + ry * k, w * k, hh * k, r * k, r * k, 'F');
+    pdf.setFillColor(0, 0, 0);
+    rr(0, 0, 8.6, 42.5, 4.3); rr(7.5, 18.2, 13, 6.2, 3.1); rr(19.4, 0, 9.2, 42.5, 4.6); rr(30.2, 0, 10, 42.5, 5); rr(40.2, 8.6, 10, 26.5, 5); rr(50.8, 0, 9.6, 42.5, 4.8);
+    pdf.setFont('helvetica', 'bold'); const t = 'PT Hamparan Mulya', lebar = 230 * k; let pt = 12; pdf.setFontSize(pt);
+    pt = pt * lebar / pdf.getTextWidth(t); pdf.setFontSize(pt); pdf.setTextColor(0, 0, 0); pdf.text(t, x + 68 * k, y + 34 * k);
+    return 300 * k;
+  }
+
+  /* d = { unit, jenis, perusahaan, tanggal, nomor, url, owner, owner_nama, logo (dataURL HK), logoWH } */
   function gambar(pdf, d) {
-    const k = 0.3528; // pt -> mm
     const teks = (s, x, y, pt, gaya = 'bold', align = 'left') => { pdf.setFont('helvetica', gaya); pdf.setFontSize(pt); pdf.text(String(s), x, y, { align, baseline: 'alphabetic' }); };
-    const muatkan = (s, maks, pt, min = 4) => { pdf.setFont('helvetica', 'bold'); let p = pt; while (p > min && pdf.getTextWidth(String(s)) * (p / pdf.getFontSize()) > maks) p -= 0.2; return p; };
-    // bingkai luar
-    pdf.setDrawColor(0); pdf.setLineWidth(1.4); pdf.roundedRect(0.7, 0.7, W - 1.4, H - 1.4, 2, 2, 'S');
-    // blok kiri hitam
-    const bx = 2.7, by = 2.7, bw = 24, bh = 40.6;
+    const muatkan = (s, maks, pt, min = 4) => { pdf.setFont('helvetica', 'bold'); pdf.setFontSize(pt); const w = pdf.getTextWidth(String(s)); return w > maks ? Math.max(min, pt * maks / w) : pt; };
+    pdf.setDrawColor(0); pdf.setTextColor(0, 0, 0);
+    pdf.setLineWidth(1.4); pdf.roundedRect(0.7, 0.7, W - 1.4, H - 1.4, 2, 2, 'S');
+    // blok kiri hitam: LOLOS COMMISSIONING
+    const bx = 2.7, by = 2.7, bw = 22, bh = 40.6, cx = bx + bw / 2;
     pdf.setFillColor(0, 0, 0); pdf.roundedRect(bx, by, bw, bh, 1, 1, 'F');
-    // logo PT wilayah IUP di chip putih
-    pdf.setFillColor(255, 255, 255); pdf.roundedRect(bx + 0.8, by + 0.9, bw - 1.6, 7.4, 0.8, 0.8, 'F');
-    if (d.logo) { const [iw, ih] = d.logoWH; let w = bw - 3.2, h = w * ih / iw; if (h > 5.6) { h = 5.6; w = h * iw / ih; } pdf.addImage(d.logo, 'PNG', bx + bw / 2 - w / 2, by + 0.9 + 3.7 - h / 2, w, h, undefined, 'FAST'); }
     pdf.setTextColor(255, 255, 255);
-    teks('LOLOS', bx + bw / 2, 24.6, muatkan('LOLOS', bw - 2, 15), 'bold', 'center');
-    teks('KOMISIONING', bx + bw / 2, 28.6, muatkan('KOMISIONING', bw - 2, 7.4), 'bold', 'center');
-    teks('SHE DEPT · PKG', bx + bw / 2, 41.6, 5.6, 'bold', 'center');
+    teks('LOLOS', cx, 21.4, muatkan('LOLOS', bw - 2, 14), 'bold', 'center');
+    teks('COMMISSIONING', cx, 25.6, muatkan('COMMISSIONING', bw - 1.6, 6), 'bold', 'center');
+    teks('SHE DEPT · PKG', cx, 41.4, 5.2, 'bold', 'center');
     pdf.setTextColor(0, 0, 0);
-    // QR kanan (vektor)
-    const qs = 19.5, qx = W - 2.7 - 21 + (21 - qs) / 2, qy = 9.6, mat = matriks(d.url), n = mat.length, mod = qs / n;
+    // QR besar kanan + nomor stiker
+    const kx = W - 2.7 - 27, qs = 25.5, qx = kx + (27 - qs) / 2, qy = 5.2, mat = matriks(d.url), n = mat.length, mod = qs / n;
     pdf.setFillColor(0, 0, 0);
     for (let r = 0; r < n; r++) { let c = 0; while (c < n) { if (!mat[r][c]) { c++; continue; } let e = c; while (e < n && mat[r][e]) e++; pdf.rect(qx + c * mod, qy + r * mod, (e - c) * mod + 0.02, mod + 0.02, 'F'); c = e; } }
-    teks('Scan cek keabsahan', qx + qs / 2, qy + qs + 2.6, 5.2, 'bold', 'center');
+    teks('Scan cek keabsahan', kx + 13.5, qy + qs + 2.4, 5, 'bold', 'center');
+    teks(d.nomor, kx + 13.5, qy + qs + 5.3, muatkan(d.nomor, 27, 6.4), 'bold', 'center');
     // data tengah
-    const x0 = bx + bw + 1.6, x1 = W - 2.7 - 21 - 1.6, cw = (x1 - x0 - 1.6) / 2, x2 = x0 + cw + 1.6;
-    teks('NO. LAMBUNG', x0, 10.6, 5.4);
-    teks(d.unit, x0, 17.0, muatkan(d.unit, x1 - x0, 16));
-    pdf.setLineWidth(0.35); pdf.line(x0, 18.9, x1, 18.9);
+    const x0 = bx + bw + 1.6, x1 = kx - 1.6, cw = (x1 - x0 - 1.4) / 2, x2 = x0 + cw + 1.4;
+    if (d.owner === 'HK' && d.logo) { const [iw, ih] = d.logoWH; let h = 5.6, w = h * iw / ih; if (w > x1 - x0) { w = x1 - x0; h = w * ih / iw; } pdf.addImage(d.logo, 'PNG', x0, 4.6 + (5.6 - h) / 2, w, h, undefined, 'FAST'); }
+    else logoHM(pdf, x0, 4.6, 5.6);
+    teks('NO. LAMBUNG', x0, 13.6, 5.2);
+    teks(d.unit, x0, 19.2, muatkan(d.unit, x1 - x0, 15));
+    pdf.setLineWidth(0.35); pdf.line(x0, 20.8, x1, 20.8);
     const nilai = (s, x, y, pt) => { pdf.setFont('helvetica', 'bold'); pdf.setFontSize(pt); const ls = pdf.splitTextToSize(String(s || '-'), cw).slice(0, 2); pdf.text(ls, x, y, { lineHeightFactor: 1.1 }); return ls.length; };
-    teks('JENIS / TYPE', x0, 22.4, 5.4); teks('PERUSAHAAN', x2, 22.4, 5.4);
-    const b1 = Math.max(nilai(d.jenis, x0, 25.3, 6.8), nilai(d.perusahaan, x2, 25.3, 6.8));
-    const y2 = 25.3 + (b1 - 1) * 2.7 + 4.4;
-    teks('TANGGAL LOLOS', x0, y2, 5.4); teks('NO. STIKER', x2, y2, 5.4);
-    nilai(d.tanggal, x0, y2 + 2.9, 6.8);
-    teks(d.nomor, x2, y2 + 2.9, muatkan(d.nomor, cw, 6.4));
+    teks('JENIS / TYPE', x0, 23.9, 5.2); teks('PERUSAHAAN', x2, 23.9, 5.2);
+    const b1 = Math.max(nilai(d.jenis, x0, 26.7, 6.8), nilai(d.perusahaan, x2, 26.7, 6.8));
+    const y2 = 26.7 + (b1 - 1) * 2.6 + 4.0;
+    teks('TANGGAL LOLOS', x0, y2, 5.2); teks(d.tanggal, x0, y2 + 2.8, 6.8);
     // kaki
     pdf.line(2.7, 44.2, W - 2.7, 44.2);
     const kaki = 'WILAYAH IUP ' + String(d.owner_nama || '').toUpperCase() + ' — DICABUT BILA BAGIAN KRITIS HILANG / RUSAK';
     teks(kaki, W / 2, 46.9, muatkan(kaki, W - 6, 5.2), 'bold', 'center');
-    void k;
   }
 
   async function siapkan(d) { if (d.logoSrc) { d.logo = await dataUrl(d.logoSrc); d.logoWH = await ukuranGbr(d.logo); } return d; }
@@ -57,7 +63,7 @@
     await siapkan(d);
     const { jsPDF } = window.jspdf;
     const pdf = new jsPDF({ unit: 'mm', format: [W, H], orientation: 'landscape', compress: true });
-    pdf.setProperties({ title: namaFile, subject: 'Stiker lolos komisioning 100 x 50 mm', creator: 'SHE PKG' });
+    pdf.setProperties({ title: namaFile, subject: 'Stiker lolos commissioning 100 x 50 mm', creator: 'SHE PKG' });
     for (let i = 0; i < salinan; i++) { if (i) pdf.addPage([W, H], 'landscape'); gambar(pdf, d); }
     pdf.save(namaFile.replace(/[\\/:*?"<>|]+/g, '-') + '.pdf');
   }

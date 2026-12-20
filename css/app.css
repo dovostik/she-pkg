@@ -494,22 +494,23 @@ body.sk-kunci { overflow: hidden; }
 /* stiker 10 × 5 cm (landscape), 1 stiker per lembar — hitam murni untuk printer thermal transfer (ribbon resin) */
 @page stiker { size: 100mm 50mm; margin: 0; }
 .kom-lembar { display: flex; flex-wrap: wrap; gap: 6mm; }
-.kom-stiker { width: 100mm; height: 50mm; box-sizing: border-box; border: 1.4mm solid #000; border-radius: 2mm; background: #fff; padding: 1.3mm; display: grid; grid-template-columns: 24mm 1fr 21mm; grid-template-rows: 1fr auto; gap: 1mm 1.6mm;
-  font-family: Arial, Helvetica, sans-serif; color: #000; overflow: hidden; break-inside: avoid; -webkit-print-color-adjust: exact; print-color-adjust: exact; -webkit-font-smoothing: none; }
+.kom-stiker { width: 100mm; height: 50mm; box-sizing: border-box; border: 1.4mm solid #000; border-radius: 2mm; background: #fff; padding: 1.3mm; display: grid; grid-template-columns: 22mm 1fr 27mm; grid-template-rows: 1fr auto; gap: 1mm 1.6mm;
+  font-family: Arial, Helvetica, sans-serif; color: #000; overflow: hidden; break-inside: avoid; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .kom-stiker * { color: #000; }
-.ks-kiri { background: #000; border-radius: 1mm; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 1.2mm .8mm; text-align: center; }
+.ks-kiri { background: #000; border-radius: 1mm; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3mm; padding: 1.2mm .6mm; text-align: center; position: relative; }
 .ks-kiri, .ks-kiri * { color: #fff !important; }
-.ks-logo { background: #fff; border-radius: .8mm; padding: .8mm .8mm; display: flex; align-items: center; justify-content: center; width: 100%; box-sizing: border-box; min-height: 7mm; } .ks-logo img { max-width: 100%; max-height: 5.5mm; display: block; image-rendering: pixelated; }
-.ks-judul { font-weight: 900; line-height: 1; } .ks-judul b { display: block; font-size: 15pt; letter-spacing: .5px; } .ks-judul span { display: block; font-size: 7.4pt; font-weight: 900; letter-spacing: 0; margin-top: .6mm; }
-.ks-kiri small { font-size: 5.6pt; font-weight: 700; letter-spacing: .3px; }
-.ks-data { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .6mm 1.6mm; align-content: center; min-width: 0; }
-.ks-data > div { min-width: 0; } .ks-data .ks-u { grid-column: 1 / -1; border-bottom: .35mm solid #000; padding-bottom: .6mm; }
-.ks-data small { display: block; font-size: 5.4pt; font-weight: 700; text-transform: uppercase; letter-spacing: .2px; }
-.ks-data b { display: block; font-size: 6.8pt; line-height: 1.1; overflow-wrap: anywhere; } .ks-data b.nw { white-space: nowrap; overflow-wrap: normal; font-size: 6pt; letter-spacing: -.1px; }
+.ks-judul { font-weight: 900; line-height: 1; } .ks-judul b { display: block; font-size: 14pt; letter-spacing: .4px; } .ks-judul span { display: block; font-size: 5.9pt; font-weight: 900; letter-spacing: 0; margin-top: .8mm; }
+.ks-kiri small { position: absolute; bottom: 1.4mm; left: 0; right: 0; font-size: 5.2pt; font-weight: 700; letter-spacing: .3px; }
+.ks-data { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .5mm 1.4mm; align-content: center; min-width: 0; }
+.ks-data > div { min-width: 0; } .ks-own { grid-column: 1 / -1; display: flex; align-items: center; height: 6.6mm; margin-bottom: .6mm; }
+.ks-own svg.ks-hm { height: 5.6mm; width: auto; max-width: 100%; display: block; } .ks-own img.ks-hk { height: 5.6mm; max-width: 100%; display: block; }
+.ks-data .ks-u { grid-column: 1 / -1; border-bottom: .35mm solid #000; padding-bottom: .5mm; } .ks-data .ks-tgl { grid-column: 1 / -1; }
+.ks-data small { display: block; font-size: 5.2pt; font-weight: 700; text-transform: uppercase; letter-spacing: .2px; }
+.ks-data b { display: block; font-size: 6.8pt; line-height: 1.1; overflow-wrap: anywhere; }
 .ks-unit { font-size: 15pt !important; line-height: 1 !important; font-weight: 900; }
-.ks-qr { text-align: center; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden; } .ks-qr svg { width: 19.5mm; height: 19.5mm; display: block; shape-rendering: crispEdges; }
-.ks-qr svg rect { fill: #fff; } .ks-qr svg path { fill: #000; } .ks-qr small { font-size: 5.2pt; font-weight: 700; margin-top: .5mm; line-height: 1.1; }
-.ks-kaki { grid-column: 1 / -1; font-size: 5.2pt; font-weight: 700; text-align: center; border-top: .35mm solid #000; padding-top: .5mm; line-height: 1.1; }
+.ks-qr { text-align: center; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden; } .ks-qr svg { width: 25.5mm; height: 25.5mm; display: block; shape-rendering: crispEdges; }
+.ks-qr svg rect { fill: #fff; } .ks-qr svg path { fill: #000; } .ks-qr small { font-size: 5pt; font-weight: 700; margin-top: .6mm; line-height: 1.1; } .ks-qr .ks-no { font-size: 6.4pt; font-weight: 900; white-space: nowrap; margin-top: .3mm; }
+.ks-kaki { grid-column: 1 / -1; font-size: 5.2pt; font-weight: 700; text-align: center; border-top: .35mm solid #000; padding-top: .5mm; line-height: 1.1; white-space: nowrap; overflow: hidden; }
 @media print { .kom-lembar { display: block; } .kom-stiker { page: stiker; break-after: page; margin: 0; } .kom-stiker:last-child { break-after: auto; } }
 .kom-fminfo { margin: -.2rem 0 .7rem; padding: .45rem .7rem; border-radius: 8px; background: #e3f5ea; color: #015a20; } .kom-fminfo.muted { background: #f2f4f7; color: var(--muted); }
 @media print { .kom-lembar { display: block; } .kom-stiker { page: stiker; break-after: page; margin: 0; border-radius: 2.5mm; } .kom-stiker:last-child { break-after: auto; } }

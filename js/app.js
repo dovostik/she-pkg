@@ -128,7 +128,7 @@
     if (canScan()) nav.push(['scan', 'Scan']);
     if (role() !== 'pic_hrga') nav.push(['pelanggaran', 'Pelanggaran']);
     if (isShe() || role() === 'viewer') nav.push(['insiden', 'Insiden']);
-    if (isShe() || ['pic_kontraktor', 'pic_hrga', 'viewer'].includes(role())) nav.push(['komisioning', 'Komisioning <i class="nbadge" id="komN"></i>']);
+    if (isShe() || ['pic_kontraktor', 'pic_hrga', 'viewer'].includes(role())) nav.push(['komisioning', 'Commissioning <i class="nbadge" id="komN"></i>']);
     if (isShe() || role() === 'gudang') nav.push(['apd', 'APD'], ['gudang', 'Gudang <i class="nbadge" id="gudN"></i>']);
     nav.splice(0, 0, ['hazard', 'Hazard']);
     if (canApprove()) nav.push(['akun', 'Akun']);
@@ -866,7 +866,7 @@
   });
 
   /* ---------- akun pemakai (SPV / Admin) ---------- */
-  const PERAN = [['staff_she', 'Staff SHE HM — bawahan SPV SHE: proses pengajuan, dokumen, uji, foto, cetak, scan'], ['pic_kontraktor', 'PIC SHE Kontraktor — mengajukan Mine Permit karyawan & komisioning unit perusahaannya'], ['pic_hrga', 'PIC HRGA — mengajukan komisioning kendaraan / unit owner (HM & HK)'], ['pengawas', 'Pengawas — scan & catat pelanggaran'], ['viewer', 'Viewer — hanya melihat (mis. KTT)'],
+  const PERAN = [['staff_she', 'Staff SHE HM — bawahan SPV SHE: proses pengajuan, dokumen, uji, foto, cetak, scan'], ['pic_kontraktor', 'PIC SHE Kontraktor — mengajukan Mine Permit karyawan & commissioning unit perusahaannya'], ['pic_hrga', 'PIC HRGA — mengajukan commissioning kendaraan / unit owner (HM & HK)'], ['pengawas', 'Pengawas — scan & catat pelanggaran'], ['viewer', 'Viewer — hanya melihat (mis. KTT)'],
     ['gudang', 'Admin gudang'], ['pekerja', 'Pekerja — lihat data sendiri'], ['spv', 'SPV SHE — menyetujui Mine Permit & akun'], ['admin', 'Administrator — semua akses']];
   async function viewAkun(v, params) {
     const st = params.get('st') || 'menunggu';
