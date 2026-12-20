@@ -66,10 +66,11 @@
     const pers = perBoleh(); if (!pers.length) { v.innerHTML = '<div class="empty">Akun Anda belum terhubung ke perusahaan. Hubungi SPV SHE.</div>'; return; }
     const [ju, units] = await Promise.all([A().q(A().sb.from('kimper_jenis_unit').select('kode,nama').eq('aktif', true).order('urut')), A().q(A().sb.from('unit').select('kode,jenis,merk_tipe,perusahaan_id').order('kode').limit(3000))]);
     let fotoUnit = null;
+    const jenisList = ju.map(j => ({ kode: j.kode, nama: j.nama, form: FORM_JENIS[j.kode] || 'he' })).concat([{ kode: 'POMPA', nama: 'Unit pompa', form: 'pompa' }, { kode: 'TL', nama: 'Tower lamp', form: 'tower' }]);
     v.innerHTML = '<div class="page-head"><div><a class="back" href="#/komisioning">‹ Komisioning</a><h1>Ajukan komisioning</h1><div class="muted">Setelah diajukan, tim SHE PKG menjadwalkan inspeksi ceklis di lapangan.</div></div></div>' +
       '<form id="fk" class="form box"><div class="grid2"><label class="lbl">Perusahaan pemilik unit<select name="per" required>' + (pers.length > 1 ? '<option value="">— pilih —</option>' : '') + pers.map(p => '<option value="' + p.id + '">' + esc(p.nama) + '</option>').join('') + '</select></label>' +
-      '<label class="lbl">Jenis unit<select name="jenis"><option value="">— pilih —</option>' + ju.map(j => '<option value="' + j.kode + '">' + esc(j.kode + ' — ' + j.nama) + '</option>').join('') + '<option value="POMPA">POMPA — Unit pompa</option><option value="TL">TL — Tower lamp</option></select></label></div>' +
-      '<label class="lbl">Form ceklis komisioning<select name="form" required><option value="">— pilih —</option>' + FORMS.map(f => '<option value="' + f.kode + '">' + esc(f.nama + ' (' + f.no_form + ', ' + f.items.length + ' item)') + '</option>').join('') + '</select></label>' +
+      '<label class="lbl">Jenis unit / mesin<select name="jenis" required><option value="">— pilih —</option>' + FORMS.map(fm => { const js = jenisList.filter(j => j.form === fm.kode); return js.length ? '<optgroup label="' + esc(fm.nama) + '">' + js.map(j => '<option value="' + j.kode + '">' + esc(j.kode + ' — ' + j.nama) + '</option>').join('') + '</optgroup>' : ''; }).join('') + '</select></label></div>' +
+      '<input type="hidden" name="form"><div id="fmInfo" class="kom-fminfo muted small">Form ceklis otomatis mengikuti jenis unit yang dipilih.</div>' +
       '<div class="grid3"><label class="lbl">No. lambung / kode unit<input name="unit" required list="dlu" placeholder="mis. LV R881, DT 693" style="text-transform:uppercase"><datalist id="dlu">' + units.map(u => '<option value="' + esc(u.kode) + '">' + esc([u.jenis, u.merk_tipe].filter(Boolean).join(' · ')) + '</option>').join('') + '</datalist></label>' +
       '<label class="lbl">Type / merk<input name="type" placeholder="mis. Toyota Hilux 2.4"></label><label class="lbl">Tahun pembuatan<input name="tahun" type="number" min="1980" max="2100" inputmode="numeric"></label></div>' +
       '<div class="grid3"><label class="lbl">Warna unit<select name="warna"></select></label><label class="lbl">No. rangka <small class="muted">(opsional)</small><input name="rangka"></label><label class="lbl">No. mesin <small class="muted">(opsional)</small><input name="mesin"></label></div>' +
@@ -79,10 +80,13 @@
     const f = $('#fk');
     const isiWarna = () => { const fm = FORMS.find(x => x.kode === f.form.value); const w = (fm && fm.warna.length ? fm.warna : ['Kuning', 'Orange', 'Merah', 'Putih']);
       f.warna.innerHTML = '<option value="">— pilih —</option>' + w.map(x => '<option>' + esc(x) + '</option>').join('') + '<option value="lain">Lainnya…</option>'; };
-    isiWarna(); f.form.onchange = isiWarna;
+    isiWarna();
     f.warna.addEventListener('change', () => { if (f.warna.value === 'lain') { const w = (prompt('Warna unit:') || '').trim(); if (w) { f.warna.insertAdjacentHTML('afterbegin', '<option>' + esc(w) + '</option>'); f.warna.value = w; } else f.warna.value = ''; } });
-    f.jenis.onchange = () => { const k = f.jenis.value === 'POMPA' ? 'pompa' : f.jenis.value === 'TL' ? 'tower' : FORM_JENIS[f.jenis.value]; if (k) { f.form.value = k; isiWarna(); } };
-    f.unit.onchange = () => { f.unit.value = f.unit.value.toUpperCase().replace(/\s+/g, ' ').trim(); const u = units.find(x => x.kode === f.unit.value); if (u) { if (u.jenis && !f.jenis.value) { f.jenis.value = u.jenis; f.jenis.onchange(); } if (u.merk_tipe && !f.type.value) f.type.value = u.merk_tipe; if (u.perusahaan_id && pers.some(p => p.id === u.perusahaan_id)) f.per.value = u.perusahaan_id; } };
+    f.jenis.onchange = () => { const j = jenisList.find(x => x.kode === f.jenis.value), fm = j && FORMS.find(x => x.kode === j.form);
+      f.form.value = fm ? fm.kode : ''; isiWarna();
+      $('#fmInfo').innerHTML = fm ? '✓ Form ceklis: <b>' + esc(fm.nama) + '</b> · ' + esc(fm.no_form || '') + ' · ' + fm.items.length + ' item' : 'Form ceklis otomatis mengikuti jenis unit yang dipilih.';
+      $('#fmInfo').classList.toggle('muted', !fm); };
+    f.unit.onchange = () => { f.unit.value = f.unit.value.toUpperCase().replace(/\s+/g, ' ').trim(); const u = units.find(x => x.kode === f.unit.value); if (u) { if (u.jenis && !f.jenis.value && jenisList.some(x => x.kode === u.jenis)) { f.jenis.value = u.jenis; f.jenis.onchange(); } if (u.merk_tipe && !f.type.value) f.type.value = u.merk_tipe; if (u.perusahaan_id && pers.some(p => p.id === u.perusahaan_id)) f.per.value = u.perusahaan_id; } };
     const gFoto = () => { $('#fu').innerHTML = (fotoUnit ? '<span class="fthumb besar"><img src="' + fotoUnit + '" alt="Foto unit"><button type="button" id="fuX" aria-label="Hapus">✕</button></span>' : '') +
       '<div class="actions"><button type="button" class="btn sm" id="fuK">📷 Foto unit</button><button type="button" class="btn sm ghost" id="fuG">Galeri</button></div>';
       $('#fuK').onclick = async () => { const d = await foto('Komisioning · ' + (f.unit.value || 'unit')); if (d) { fotoUnit = d; gFoto(); } };
@@ -91,6 +95,7 @@
     gFoto();
     f.onsubmit = async e => {
       e.preventDefault(); const b = $('button.primary', f);
+      if (!f.form.value) return A().toast('Pilih jenis unit / mesin dulu', 'err');
       if (!fotoUnit) return A().toast('Foto unit wajib', 'err');
       A().busy(b, true);
       try { const r = await A().q(A().sb.rpc('kom_ajukan', { p: { perusahaan_id: +f.per.value, form_kode: f.form.value, unit_kode: f.unit.value, jenis_unit: f.jenis.value, type_unit: f.type.value, tahun_buat: f.tahun.value,
@@ -248,16 +253,17 @@
   function stikerHTML(k, fm) {
     const url = location.origin + location.pathname + '?kom=' + k.token_qr;
     let qr = ''; try { const q = qrcode(0, 'M'); q.addData(url); q.make(); qr = q.createSvgTag({ cellSize: 3, margin: 0, scalable: true }); } catch (e) { }
-    return '<div class="kom-stiker"><div class="ks-kop"><img src="img/pkg-logo-teks.png" alt=""><div><b>SHE DEPARTEMEN</b><small>PT Hamparan Mulya · PT Hamparan Karunia</small></div></div>' +
-      '<div class="ks-judul">LOLOS<br>KOMISIONING</div><div class="ks-isi"><div class="ks-data"><div><small>No. lambung</small><b class="ks-unit">' + esc(k.unit_kode) + '</b></div>' +
+    return '<div class="kom-stiker"><div class="ks-kiri"><span class="ks-logo"><img src="img/pkg-logo-teks.png" alt=""></span><div class="ks-judul"><b>LOLOS</b><span>KOMISIONING</span></div><small>SHE DEPT · PKG</small></div>' +
+      '<div class="ks-data"><div class="ks-u"><small>No. lambung</small><b class="ks-unit">' + esc(k.unit_kode) + '</b></div>' +
       '<div><small>Jenis / type</small><b>' + esc([k.jenis_unit, k.type_unit].filter(Boolean).join(' · ') || fm.nama) + '</b></div><div><small>Perusahaan</small><b>' + esc(perNama(k.perusahaan_id)) + '</b></div>' +
-      '<div><small>Tanggal lolos</small><b>' + tglP(k.lolos_at) + '</b></div><div><small>No. stiker</small><b>' + esc(k.nomor_stiker) + '</b></div></div><div class="ks-qr">' + qr + '<small>Scan untuk cek keabsahan</small></div></div>' +
-      '<div class="ks-kaki">Dicabut bila ditemukan bagian kritis hilang / rusak saat inspeksi</div></div>';
+      '<div><small>Tanggal lolos</small><b>' + tglP(k.lolos_at) + '</b></div><div><small>No. stiker</small><b class="nw">' + esc(k.nomor_stiker) + '</b></div></div>' +
+      '<div class="ks-qr">' + qr + '<small>Scan cek keabsahan</small></div>' +
+      '<div class="ks-kaki">PT Hamparan Mulya · PT Hamparan Karunia — stiker dicabut bila bagian kritis hilang / rusak saat inspeksi</div></div>';
   }
   function cetakStiker(v, k, fm) {
     if (k.status !== 'lolos') { v.innerHTML = '<div class="empty">Stiker hanya untuk unit yang lolos komisioning.</div>'; return; }
     v.innerHTML = '<div class="actions no-print"><a class="btn ghost" href="#/komisioning/' + k.id + '">‹ Kembali</a><label class="lbl" style="margin:0">Jumlah<select id="jml">' + [1, 2, 4].map(n => '<option>' + n + '</option>').join('') + '</select></label><button class="btn primary" onclick="window.print()">🖨 Cetak stiker</button></div>' +
-      '<p class="muted small no-print">Ukuran stiker 10 × 7 cm. Cetak di kertas stiker / label vinyl, lalu tempel di kaca depan atau kabin unit.</p><div id="lembar" class="kom-lembar"></div>';
+      '<p class="muted small no-print">Ukuran stiker <b>10 × 5 cm</b> (landscape), satu stiker per lembar. Saat mencetak pilih ukuran kertas 100 × 50 mm, margin <b>None</b>, skala 100% — lalu tempel di kaca depan / kabin unit.</p><div id="lembar" class="kom-lembar"></div>';
     const isi = () => { $('#lembar').innerHTML = Array.from({ length: +$('#jml').value }, () => stikerHTML(k, fm)).join(''); };
     $('#jml').onchange = isi; isi();
   }
