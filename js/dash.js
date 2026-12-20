@@ -82,11 +82,68 @@
       status: hitung(ins, x => Inv.ST[x.status] || x.status)
     };
   }
+  /* ---------- komisioning unit ---------- */
+  const lihatKom = () => A().isShe() || A().role() === 'viewer';
+  const SINGKAT_F = { lv: 'LV', dt: 'DT', he: 'Alat berat', crane: 'Crane', tower: 'Tower lamp', pompa: 'Pompa' };
+  const PROSES_K = ['diajukan', 'inspeksi', 'perlu_perbaikan', 'perbaikan_dikirim'];
+  const tglWib = ts => ts ? new Date(new Date(ts).getTime() + 7 * 36e5).toISOString().slice(0, 10) : null;
+  async function muatKom() {
+    if (!lihatKom() || !window.Kom) return null;
+    try {
+      const [kom, form, insp, item] = await Promise.all([
+        A().q(A().sb.from('kom').select('id,nomor,status,form_kode,unit_kode,jenis_unit,type_unit,putaran,pengaju_nama,created_at,updated_at,lolos_at,lolos_nama,nomor_stiker,dicabut_at,dicabut_alasan,perusahaan:perusahaan(kode,nama)').order('created_at').limit(5000)),
+        A().q(A().sb.from('kom_form').select('kode,nama,no_form').order('urut')),
+        A().q(A().sb.from('kom_inspeksi').select('kom_id,putaran,selesai_at,hasil,jml_fail,petugas_nama').not('selesai_at', 'is', null).limit(10000)),
+        A().q(A().sb.from('kom_item').select('kom_id,ref,item,temuan,pernah_gagal').eq('pernah_gagal', true).limit(20000))]);
+      const F = {}; form.forEach(f => { F[f.kode] = f; });
+      return { kom, F, insp, item };
+    } catch (e) { return null; }
+  }
+  function isiSeriKom(seri, K) {
+    const t = seri.map(s => s.t), slot = d => { if (!d || d < t[0]) return null; let i = t.length - 1; while (i > 0 && d < t[i]) i--; return seri[i]; };
+    seri.forEach(s => { s.kom_aju = 0; s.kom_insp = 0; s.kom_gagal = 0; s.kom_lolos = 0; });
+    K.kom.forEach(k => { if (k.status === 'batal') return; const a = slot(tglWib(k.created_at)); if (a) a.kom_aju++; const l = slot(tglWib(k.lolos_at)); if (l) l.kom_lolos++; });
+    K.insp.forEach(x => { const s = slot(tglWib(x.selesai_at)); if (s) { s.kom_insp++; if (x.hasil === 'gagal') s.kom_gagal++; } });
+  }
+  function rekapKom(K, dari, sampai) {
+    const dlm = ts => { const d = tglWib(ts); return d && d >= dari && d <= sampai; };
+    const kom = K.kom.filter(k => k.status !== 'batal'), ini = kom.filter(k => dlm(k.created_at)), byId = {}; K.kom.forEach(k => { byId[k.id] = k; });
+    const insp = K.insp.filter(x => dlm(x.selesai_at)), p1 = insp.filter(x => x.putaran === 1);
+    const lolosP = kom.filter(k => k.lolos_at && dlm(k.lolos_at)), hari = (a, b) => (new Date(b) - new Date(a)) / 864e5;
+    const proses = kom.filter(k => PROSES_K.includes(k.status)), now = Date.now();
+    const temuanBuka = K.item.filter(i => i.temuan && byId[i.kom_id] && PROSES_K.includes(byId[i.kom_id].status));
+    const gagalItem = K.item.filter(i => byId[i.kom_id] && dlm(byId[i.kom_id].created_at));
+    const nmF = k => (K.F[k] || {}).nama || k, per = {};
+    ini.concat(proses.filter(k => !ini.includes(k))).forEach(k => { const p = (k.perusahaan || {}).nama || '-'; per[p] = per[p] || { k: p, aju: 0, proses: 0, perbaikan: 0, lolos: 0 }; if (ini.includes(k)) per[p].aju++; if (PROSES_K.includes(k.status)) per[p].proses++; if (k.status === 'perlu_perbaikan') per[p].perbaikan++; if (k.status === 'lolos') per[p].lolos++; });
+    return {
+      kom, ini, proses, lolosP, insp,
+      menunggu: kom.filter(k => ['diajukan', 'perbaikan_dikirim'].includes(k.status)).length,
+      di_cek: kom.filter(k => k.status === 'inspeksi').length,
+      perbaikan: kom.filter(k => k.status === 'perlu_perbaikan').length,
+      lolos_aktif: kom.filter(k => k.status === 'lolos').length,
+      dicabut: kom.filter(k => k.status === 'dicabut').length,
+      temuan_buka: temuanBuka.length,
+      fpr: p1.length ? Math.round(100 * p1.filter(x => x.hasil === 'lolos').length / p1.length) : null, n_p1: p1.length,
+      rata_putaran: lolosP.length ? lolosP.reduce((a, k) => a + (k.putaran || 1), 0) / lolosP.length : null,
+      rata_hari: lolosP.length ? lolosP.reduce((a, k) => a + hari(k.created_at, k.lolos_at), 0) / lolosP.length : null,
+      status: PROSES_K.concat(['lolos', 'dicabut']).map(s => ({ k: Kom.ST[s] || s, n: kom.filter(k => k.status === s).length })).filter(x => x.n),
+      perusahaan: Object.values(per).sort((a, b) => (b.aju + b.proses) - (a.aju + a.proses)),
+      form: hitung(ini, k => nmF(k.form_kode)),
+      gagal: hitung(gagalItem, i => i.ref + ' ' + i.item + ' · ' + (SINGKAT_F[(byId[i.kom_id] || {}).form_kode] || '')).slice(0, 10),
+      antre: proses.map(k => Object.assign({ lama: Math.floor((now - new Date(k.updated_at || k.created_at)) / 864e5), temuan: temuanBuka.filter(i => i.kom_id === k.id).length }, k)).sort((a, b) => b.lama - a.lama),
+      nmF
+    };
+  }
+  const tabelAntre = (rows, maks) => rows.length ? '<table class="tbl"><thead><tr><th>Unit</th><th>Perusahaan</th><th>Status</th><th>Putaran</th><th>Temuan</th><th>Sejak update</th></tr></thead><tbody>' +
+    rows.slice(0, maks || rows.length).map(k => '<tr><td><a href="#/komisioning/' + k.id + '"><b>' + esc(k.unit_kode) + '</b></a><br><small class="muted">' + esc(k.nomor) + '</small></td><td>' + esc((k.perusahaan || {}).kode || '') + '</td><td>' + esc(Kom.ST[k.status] || k.status) + '</td><td>' + (k.putaran || '-') + '</td><td>' + (k.temuan ? '<b class="err">' + k.temuan + '</b>' : '0') + '</td><td' + (k.lama >= 3 ? ' class="err"' : '') + '>' + k.lama + ' hari</td></tr>').join('') +
+    '</tbody></table>' + (maks && rows.length > maks ? '<p class="small muted">+' + (rows.length - maks) + ' unit lainnya</p>' : '') : '<p class="muted small">Tidak ada unit dalam proses.</p>';
+  const tabelPer = rows => rows.length ? '<table class="tbl"><thead><tr><th>Perusahaan</th><th>Diajukan</th><th>Dalam proses</th><th>Perlu perbaikan</th></tr></thead><tbody>' + rows.map(x => '<tr><td>' + esc(x.k) + '</td><td>' + x.aju + '</td><td>' + x.proses + '</td><td' + (x.perbaikan ? ' class="err"' : '') + '>' + x.perbaikan + '</td></tr>').join('') + '</tbody></table>' : '<p class="muted small">Belum ada data.</p>';
   async function view(v, parts, params) {
     if (!(A().isShe() || ['viewer', 'gudang'].includes(A().role()))) { v.innerHTML = '<div class="empty">Dashboard khusus tim SHE / KTT.</div>'; return; }
     const mode = params.get('m') || 'bulan', r = rentang(mode), bag = params.get('s') || 'semua';
-    const [d, ins] = await Promise.all([A().q(A().sb.rpc('dashboard_she', { p_dari: r.dari, p_sampai: r.sampai, p_skala: r.skala })), muatInsiden(r.dari, r.sampai)]);
+    const [d, ins, K] = await Promise.all([A().q(A().sb.rpc('dashboard_she', { p_dari: r.dari, p_sampai: r.sampai, p_skala: r.skala })), muatInsiden(r.dari, r.sampai), muatKom()]);
     if (ins) isiSeriInsiden(d.seri, ins);
+    if (K) isiSeriKom(d.seri, K);
     const S = d.seri, sk = d.skala, J = k => jumlah(S, k, mode), P = k => sebelum(S, k, mode);
     const secG = '<section class="dsec"><div class="dsec-h"><h2>Gudang Safety &amp; APD</h2><a class="btn sm ghost no-print" href="#/gudang/laporan?p=' + (mode === 'minggu' ? 'minggu' : mode) + '">Laporan barang keluar</a></div>' +
       '<div class="kpis">' + kpi('Barang keluar · ' + r.kini, fmt(J('keluar')), delta(J('keluar'), P('keluar'))) + kpi('APD diserahkan', fmt(J('apd')), 'lewat menu APD') +
@@ -128,24 +185,52 @@
           '<div class="box"><h3>Alat terlibat</h3>' + batangH(R.alat, 'k', 'n', WARNA.a) + '<h3 style="margin-top:.8rem">Kategori jabatan pelaku</h3>' + batangH(R.jabatan, 'k', 'n', WARNA.e) + '</div>' +
           '<div class="box"><h3>Per perusahaan pelaku</h3>' + batangH(R.perusahaan, 'k', 'n', WARNA.b) + '<h3 style="margin-top:.8rem">Status investigasi</h3>' + batangH(R.status, 'k', 'n', '#667085') + '</div>' +
           '<div class="box"><h3>Sebab langsung terbanyak</h3>' + batangH(R.sebab_l, 'k', 'n', WARNA.d) + '<h3 style="margin-top:.8rem">Sebab dasar terbanyak</h3>' + batangH(R.sebab_d, 'k', 'n', WARNA.c) + '</div></div></section>'; }
+    let secK = '';
+    if (K) { const R = rekapKom(K, r.dari, r.sampai), J2 = k => jumlah(d.seri, k, mode), P2 = k => sebelum(d.seri, k, mode);
+      secK = '<section class="dsec"><div class="dsec-h"><h2>Komisioning unit</h2><span class="no-print"><a class="btn sm ghost" href="#/komisioning">Daftar komisioning</a> <a class="btn sm ghost" href="#/dashboard/laporan?jenis=kom&m=' + mode + '">Laporan komisioning</a></span></div>' +
+        '<div class="kpis">' + kpi('Menunggu inspeksi SHE', fmt(R.menunggu), (R.di_cek ? R.di_cek + ' sedang diinspeksi · ' : '') + 'termasuk cek ulang', R.menunggu ? 'warn' : '') +
+          kpi('Perlu perbaikan (di PIC)', fmt(R.perbaikan), fmt(R.temuan_buka) + ' temuan belum tuntas', R.perbaikan ? 'warn' : '') +
+          kpi('Diajukan · ' + r.kini, fmt(J2('kom_aju')), delta(J2('kom_aju'), P2('kom_aju'))) + kpi('Lolos · ' + r.kini, fmt(J2('kom_lolos')), delta(J2('kom_lolos'), P2('kom_lolos'))) +
+          kpi('Unit berstiker aktif', fmt(R.lolos_aktif), R.dicabut ? R.dicabut + ' stiker dicabut' : 'lolos komisioning') +
+          kpi('Lolos sekali cek', R.fpr == null ? '–' : R.fpr + '%', R.n_p1 ? 'dari ' + R.n_p1 + ' inspeksi pertama' + (R.rata_hari != null ? ' · rata-rata ' + fmt(R.rata_hari) + ' hari s/d lolos' : '') : 'belum ada inspeksi') + '</div>' +
+        '<div class="dgrid"><div class="box"><h3>Pengajuan, inspeksi &amp; lolos (' + esc(r.judul) + ')</h3>' + grafik(d.seri, [{ k: 'kom_aju', t: 'Diajukan', w: WARNA.a }, { k: 'kom_gagal', t: 'Inspeksi tidak lolos', w: WARNA.d }, { k: 'kom_lolos', t: 'Lolos', w: WARNA.b }, { k: 'kom_insp', t: 'Total inspeksi', w: '#344054', garis: 1 }], sk) + '</div>' +
+          '<div class="box"><h3>Status unit</h3>' + batangH(R.status, 'k', 'n', WARNA.c) + '<h3 style="margin-top:.8rem">Diajukan per jenis form</h3>' + batangH(R.form, 'k', 'n', WARNA.a) + '</div>' +
+          '<div class="box"><h3>Per perusahaan</h3>' + tabelPer(R.perusahaan) + '</div>' +
+          '<div class="box"><h3>Item paling sering tidak lolos</h3>' + batangH(R.gagal, 'k', 'n', WARNA.d) + '</div>' +
+          '<div class="box lebar"><h3>Antrean unit dalam proses</h3>' + tabelAntre(R.antre, 8) + '</div></div></section>'; }
     v.innerHTML = '<div class="page-head"><div><h1>Dashboard SHE</h1><div class="muted">' + esc(r.judul) + ' · ' + tgl(d.dari) + ' s/d ' + tgl(d.sampai) + '</div></div>' +
       '<div class="actions no-print"><button class="btn ghost" onclick="window.print()">🖨 Cetak</button></div></div>' +
       '<div class="print-only lap-kop"><img src="img/pkg-logo-teks.png" alt=""><div><b>DASHBOARD SHE — PADANG KARUNIA GROUP</b><br>' + esc(r.judul) + ' · ' + tgl(d.dari) + ' s/d ' + tgl(d.sampai) + '</div></div>' +
       '<div class="seg-tab no-print">' + [['minggu', 'Mingguan'], ['bulan', 'Bulanan'], ['ytd', 'Year to date']].map(([k, t]) => '<a href="#/dashboard?m=' + k + '&s=' + bag + '" class="' + (k === mode ? 'on' : '') + '">' + t + '</a>').join('') +
-        '<span class="sep"></span>' + [['semua', 'Semua'], ['insiden', 'Insiden'], ['gudang', 'Gudang & APD'], ['mp', 'Mine Permit'], ['hazard', 'Hazard']].filter(([k]) => k !== 'insiden' || ins).map(([k, t]) => '<a href="#/dashboard?m=' + mode + '&s=' + k + '" class="' + (k === bag ? 'on' : '') + '">' + t + '</a>').join('') + '</div>' +
-      (bag === 'semua' || bag === 'insiden' ? secI : '') + (bag === 'semua' || bag === 'gudang' ? secG : '') + (bag === 'semua' || bag === 'mp' ? secM : '') + (bag === 'semua' || bag === 'hazard' ? secH : '');
+        '<span class="sep"></span>' + [['semua', 'Semua'], ['insiden', 'Insiden'], ['kom', 'Komisioning'], ['gudang', 'Gudang & APD'], ['mp', 'Mine Permit'], ['hazard', 'Hazard']].filter(([k]) => (k !== 'insiden' || ins) && (k !== 'kom' || K)).map(([k, t]) => '<a href="#/dashboard?m=' + mode + '&s=' + k + '" class="' + (k === bag ? 'on' : '') + '">' + t + '</a>').join('') + '</div>' +
+      (bag === 'semua' || bag === 'insiden' ? secI : '') + (bag === 'semua' || bag === 'kom' ? secK : '') + (bag === 'semua' || bag === 'gudang' ? secG : '') + (bag === 'semua' || bag === 'mp' ? secM : '') + (bag === 'semua' || bag === 'hazard' ? secH : '');
   }
 
   /* ---------- laporan Mine Permit & Hazard (cetak + Excel) ---------- */
   async function viewLaporan(v, params) {
-    const jenis = ['hazard', 'insiden'].includes(params.get('jenis')) ? params.get('jenis') : 'mp', mode = params.get('m') || 'bulan', r0 = rentang(mode);
+    const jenis = ['hazard', 'insiden', 'kom'].includes(params.get('jenis')) ? params.get('jenis') : 'mp', mode = params.get('m') || 'bulan', r0 = rentang(mode);
     const dari = params.get('dari') || (mode === 'minggu' ? (() => { const t = new Date(hariIni() + 'T00:00:00'); t.setDate(t.getDate() - ((t.getDay() + 6) % 7)); return iso(t); })() : mode === 'ytd' ? r0.dari : hariIni().slice(0, 8) + '01');
     const sampai = params.get('sampai') || hariIni();
     const d = await A().q(A().sb.rpc('dashboard_she', { p_dari: dari, p_sampai: sampai, p_skala: (new Date(sampai) - new Date(dari)) / 864e5 > 62 ? 'bulan' : (new Date(sampai) - new Date(dari)) / 864e5 > 14 ? 'minggu' : 'hari' }));
     const sum = k => d.seri.reduce((a, s) => a + (+s[k] || 0), 0);
     const ke = (a, b) => a + 'T00:00:00+07:00', sp = b => b + 'T23:59:59+07:00';
     let isi = '', lembar = [];
-    if (jenis === 'insiden') {
+    if (jenis === 'kom') {
+      const K = (await muatKom()) || { kom: [], F: {}, insp: [], item: [] }; isiSeriKom(d.seri, K); const R = rekapKom(K, dari, sampai), D = s => s ? new Date(tglWib(s) + 'T00:00:00') : '';
+      const daftar = K.kom.filter(k => k.status !== 'batal' && (R.ini.includes(k) || R.lolosP.includes(k) || PROSES_K.includes(k.status)));
+      const byId = {}; K.kom.forEach(k => { byId[k.id] = k; });
+      isi = '<div class="kpis">' + kpi('Diajukan', fmt(R.ini.length)) + kpi('Inspeksi dilakukan', fmt(R.insp.length), R.insp.filter(x => x.hasil === 'gagal').length + ' tidak lolos') + kpi('Lolos', fmt(R.lolosP.length)) +
+          kpi('Lolos sekali cek', R.fpr == null ? '–' : R.fpr + '%') + kpi('Rata-rata s/d lolos', R.rata_hari == null ? '–' : fmt(R.rata_hari) + ' hari', R.rata_putaran == null ? '' : fmt(R.rata_putaran) + ' kali inspeksi') + kpi('Dalam proses (saat ini)', fmt(R.proses.length), R.perbaikan + ' perlu perbaikan · ' + R.temuan_buka + ' temuan') + '</div>' +
+        '<div class="dgrid"><div class="box"><h3>Grafik</h3>' + grafik(d.seri, [{ k: 'kom_aju', t: 'Diajukan', w: WARNA.a }, { k: 'kom_gagal', t: 'Tidak lolos', w: WARNA.d }, { k: 'kom_lolos', t: 'Lolos', w: WARNA.b }], d.skala) + '</div>' +
+          '<div class="box"><h3>Per perusahaan</h3>' + tabelPer(R.perusahaan) + '</div><div class="box"><h3>Item paling sering tidak lolos</h3>' + batangH(R.gagal, 'k', 'n', WARNA.d) + '</div></div>' +
+        '<div class="box"><h3>Unit (' + daftar.length + ')</h3>' + (daftar.length ? '<table class="tbl"><thead><tr><th>Diajukan</th><th>Nomor</th><th>Unit</th><th>Perusahaan</th><th>Form</th><th>Putaran</th><th>Status</th><th>Stiker</th></tr></thead><tbody>' +
+          daftar.map(k => '<tr><td>' + tgl(tglWib(k.created_at)) + '</td><td>' + esc(k.nomor) + '</td><td><b>' + esc(k.unit_kode) + '</b><br><small class="muted">' + esc([k.jenis_unit, k.type_unit].filter(Boolean).join(' · ')) + '</small></td><td>' + esc((k.perusahaan || {}).nama || '') + '</td><td>' + esc(R.nmF(k.form_kode)) + '</td><td>' + (k.putaran || '-') + '</td><td>' + esc(Kom.ST[k.status] || k.status) + (k.lolos_at ? '<br><small class="muted">' + tgl(tglWib(k.lolos_at)) + '</small>' : '') + '</td><td>' + esc(k.nomor_stiker || '-') + '</td></tr>').join('') + '</tbody></table>' : '<p class="muted">Tidak ada komisioning pada periode ini.</p>') + '</div>';
+      lembar = [['Unit', daftar.map(k => ({ 'Tanggal pengajuan': D(k.created_at), 'Nomor': k.nomor, 'Unit': k.unit_kode, 'Jenis': k.jenis_unit || '', 'Type': k.type_unit || '', 'Perusahaan': (k.perusahaan || {}).nama || '', 'Form': R.nmF(k.form_kode), 'Pengaju': k.pengaju_nama || '', 'Jumlah inspeksi': k.putaran || 0, 'Status': Kom.ST[k.status] || k.status, 'Tanggal lolos': D(k.lolos_at), 'Disetujui oleh': k.lolos_nama || '', 'Nomor stiker': k.nomor_stiker || '', 'Dicabut': D(k.dicabut_at), 'Alasan dicabut': k.dicabut_alasan || '' }))],
+        ['Inspeksi', R.insp.map(x => ({ 'Tanggal': D(x.selesai_at), 'Nomor': (byId[x.kom_id] || {}).nomor || '', 'Unit': (byId[x.kom_id] || {}).unit_kode || '', 'Inspeksi ke': x.putaran, 'Hasil': x.hasil === 'lolos' ? 'Lolos' : 'Tidak lolos', 'Jumlah temuan': x.jml_fail || 0, 'Petugas': x.petugas_nama || '' }))],
+        ['Temuan terbuka', K.item.filter(i => i.temuan && byId[i.kom_id] && PROSES_K.includes(byId[i.kom_id].status)).map(i => ({ 'Nomor': byId[i.kom_id].nomor, 'Unit': byId[i.kom_id].unit_kode, 'Perusahaan': (byId[i.kom_id].perusahaan || {}).nama || '', 'No item': i.ref, 'Item': i.item, 'Status unit': Kom.ST[byId[i.kom_id].status] }))],
+        ['Item sering gagal', R.gagal.map(x => ({ 'Item': x.k, 'Jumlah unit': x.n }))],
+        ['Per perusahaan', R.perusahaan.map(x => ({ 'Perusahaan': x.k, 'Diajukan (periode)': x.aju, 'Dalam proses': x.proses, 'Perlu perbaikan': x.perbaikan }))]];
+    } else if (jenis === 'insiden') {
       const ins = (await muatInsiden(dari, sampai)) || []; isiSeriInsiden(d.seri, ins); const R = rekapInsiden(ins), D = s => s ? new Date(String(s).slice(0, 10) + 'T00:00:00') : '';
       const alatTxt = x => (x.alat || []).map(a => a.nomor).join(', ');
       isi = '<div class="kpis">' + kpi('Insiden', fmt(R.total)) + kpi('Near miss', fmt(R.nm)) + kpi('Property damage', fmt(R.pd)) + kpi('Cedera', fmt(R.cedera), 'LTI / fatal ' + R.lti) + kpi('Perkiraan biaya', 'Rp ' + fmt(R.biaya)) + kpi('Tindakan terbuka', fmt(R.tdk_open), R.tdk_telat + ' lewat batas') + '</div>' +
@@ -194,13 +279,13 @@
         ['Per area', d.hazard.per_area.map(x => ({ 'Area': x.nama, 'Temuan': x.n, 'Closed': x.closed }))],
         ['Ringkasan', [{ 'Periode': dari + ' s/d ' + sampai, 'Dilaporkan': sum('hz'), 'Closed': sum('hz_closed'), 'Terbuka saat ini': d.hazard.terbuka, 'Lewat batas': d.hazard.terlambat, 'Rata-rata hari closed': d.hazard.rata_close_hari ?? '' }]]];
     }
-    const judul = jenis === 'mp' ? 'Laporan Mine Permit' : jenis === 'insiden' ? 'Laporan Insiden' : 'Laporan Hazard Report';
+    const judul = jenis === 'mp' ? 'Laporan Mine Permit' : jenis === 'insiden' ? 'Laporan Insiden' : jenis === 'kom' ? 'Laporan Komisioning Unit' : 'Laporan Hazard Report';
     v.innerHTML = '<div class="page-head no-print"><div><a href="#/dashboard?m=' + mode + '" class="back">‹ Dashboard</a><h1>' + judul + '</h1></div><div class="actions"><button class="btn" id="lx">Export Excel</button><button class="btn ghost" onclick="window.print()">🖨 Cetak / PDF</button></div></div>' +
-      '<form class="filters no-print" id="lp"><input type="hidden" name="jenis" value="' + jenis + '"><input type="hidden" name="m" value="' + mode + '"><select id="lpj"><option value="mp"' + (jenis === 'mp' ? ' selected' : '') + '>Mine Permit</option><option value="hazard"' + (jenis === 'hazard' ? ' selected' : '') + '>Hazard</option>' + (lihatInsiden() ? '<option value="insiden"' + (jenis === 'insiden' ? ' selected' : '') + '>Insiden</option>' : '') + '</select>' +
+      '<form class="filters no-print" id="lp"><input type="hidden" name="jenis" value="' + jenis + '"><input type="hidden" name="m" value="' + mode + '"><select id="lpj"><option value="mp"' + (jenis === 'mp' ? ' selected' : '') + '>Mine Permit</option><option value="hazard"' + (jenis === 'hazard' ? ' selected' : '') + '>Hazard</option>' + (lihatInsiden() ? '<option value="insiden"' + (jenis === 'insiden' ? ' selected' : '') + '>Insiden</option>' : '') + (lihatKom() ? '<option value="kom"' + (jenis === 'kom' ? ' selected' : '') + '>Komisioning</option>' : '') + '</select>' +
       '<input type="date" name="dari" value="' + dari + '"><input type="date" name="sampai" value="' + sampai + '" max="' + hariIni() + '"><button class="btn">Tampilkan</button></form>' +
       '<div class="lap-kop"><img src="img/pkg-logo-teks.png" alt=""><div><b>' + judul.toUpperCase() + '</b><br>Padang Karunia Group (PT HM & PT HK) · Site Muara Teweh<br>Periode ' + tgl(dari) + ' s/d ' + tgl(sampai) + ' · dicetak ' + tgl(hariIni()) + '</div></div>' + isi;
     $('#lp').onsubmit = e => { e.preventDefault(); const q = new URLSearchParams([...new FormData(e.target)]); q.set('jenis', $('#lpj').value); location.hash = '#/dashboard/laporan?' + q.toString(); };
-    $('#lx').onclick = async e => { A().busy(e.target, true); try { await window.Gudang.tulisExcel((jenis === 'mp' ? 'Laporan_Mine_Permit_' : jenis === 'insiden' ? 'Laporan_Insiden_' : 'Laporan_Hazard_') + dari + '_sd_' + sampai, lembar); } catch (er) { A().toast(A().errMsg(er), 'err'); } A().busy(e.target, false); };
+    $('#lx').onclick = async e => { A().busy(e.target, true); try { await window.Gudang.tulisExcel((jenis === 'mp' ? 'Laporan_Mine_Permit_' : jenis === 'insiden' ? 'Laporan_Insiden_' : jenis === 'kom' ? 'Laporan_Komisioning_' : 'Laporan_Hazard_') + dari + '_sd_' + sampai, lembar); } catch (er) { A().toast(A().errMsg(er), 'err'); } A().busy(e.target, false); };
   }
 
   window.Dash = { view: (v, parts, params) => parts[1] === 'laporan' ? viewLaporan(v, params) : view(v, parts, params) };

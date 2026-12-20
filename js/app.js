@@ -14,7 +14,7 @@
   const simpanPilih = () => { try { localStorage.setItem('mp_pilih', JSON.stringify([...state.pilih])); } catch (e) { } };
 
   const KARTU_PER_A4 = 6; // kartu 10 x 8 cm → A4 tegak 2 kolom x 3 baris
-  const ROLE = { admin: 'Administrator', spv: 'SPV SHE', staff_she: 'Staff SHE HM', pic_kontraktor: 'PIC SHE Kontraktor', gudang: 'Admin Gudang', pengawas: 'Pengawas', pekerja: 'Pekerja', viewer: 'Viewer' };
+  const ROLE = { admin: 'Administrator', spv: 'SPV SHE', staff_she: 'Staff SHE HM', pic_kontraktor: 'PIC SHE Kontraktor', pic_hrga: 'PIC HRGA (unit owner)', gudang: 'Admin Gudang', pengawas: 'Pengawas', pekerja: 'Pekerja', viewer: 'Viewer' };
   const role = () => state.profile?.role || '';
   const isShe = () => ['admin', 'spv', 'staff_she'].includes(role());
   const canApprove = () => ['admin', 'spv'].includes(role());
@@ -123,11 +123,12 @@
   }
   function shell() {
     const nav = bisaDash() ? [['dashboard', 'Dashboard']] : [];
-    nav.push(['mp', 'Mine Permit'], ['pengajuan', 'Pengajuan']);
+    if (role() !== 'pic_hrga') nav.push(['mp', 'Mine Permit'], ['pengajuan', 'Pengajuan']);
     if (isShe()) nav.push(['cetak-antrean', 'Antrean cetak <i class="nbadge" id="antreN"></i>']);
     if (canScan()) nav.push(['scan', 'Scan']);
-    nav.push(['pelanggaran', 'Pelanggaran']);
+    if (role() !== 'pic_hrga') nav.push(['pelanggaran', 'Pelanggaran']);
     if (isShe() || role() === 'viewer') nav.push(['insiden', 'Insiden']);
+    if (isShe() || ['pic_kontraktor', 'pic_hrga', 'viewer'].includes(role())) nav.push(['komisioning', 'Komisioning <i class="nbadge" id="komN"></i>']);
     if (isShe() || role() === 'gudang') nav.push(['apd', 'APD'], ['gudang', 'Gudang <i class="nbadge" id="gudN"></i>']);
     nav.splice(0, 0, ['hazard', 'Hazard']);
     if (canApprove()) nav.push(['akun', 'Akun']);
@@ -159,6 +160,7 @@
     const qsU = new URLSearchParams(location.search).get('ujian');
     if (qsU && window.Ujian) return Ujian.viewPublik(qsU);
     const qsS = new URLSearchParams(location.search);
+    if (qsS.get('kom') && window.Kom) return Kom.viewCek(qsS.get('kom'));
     if (qsS.get('inv_atasan') && window.Inv) return Inv.viewAtasan(qsS.get('inv_atasan'));
     if (qsS.get('inv_ktt') && window.Inv) return Inv.viewKtt(qsS.get('inv_ktt'));
     if (qsS.get('pis') && window.Inv) return Inv.viewPublik(qsS.get('pis'));
@@ -172,11 +174,13 @@
     if (!state.profile || !state.profile.aktif || !state.profile.role) return viewMenunggu();
     if (!$('#view')) shell();
     const h = location.hash.replace(/^#\/?/, ''); const [path, qs] = h.split('?'); const parts = path.split('/'); const params = new URLSearchParams(qs || '');
-    $$('[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === parts[0] || (!parts[0] && a.dataset.nav === (bisaDash() ? 'dashboard' : 'mp'))));
+    $$('[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === parts[0] || (!parts[0] && a.dataset.nav === (bisaDash() ? 'dashboard' : role() === 'pic_hrga' ? 'komisioning' : 'mp'))));
     const v = $('#view'); v.innerHTML = '<div class="loading">Memuat…</div>'; window.scrollTo(0, 0);
     if (window.Scan) Scan.stop();
     try {
       if (!parts[0] && bisaDash()) return await Dash.view(v, ['dashboard'], params);
+      if (!parts[0] && role() === 'pic_hrga') return await Kom.view(v, ['komisioning'], params);
+      if (parts[0] === 'komisioning') return await Kom.view(v, parts, params);
       if (!parts[0] || parts[0] === 'mp') return await (parts[1] ? viewMPDetail(v, parts[1]) : viewMP(v, params));
       if (parts[0] === 'pengajuan') return await (parts[1] === 'baru' ? viewPengajuanBaru(v, params) : parts[1] ? viewPengajuan(v, parts[1]) : viewPengajuanList(v, params));
       if (parts[0] === 'cetak') return await viewCetak(v, params);
@@ -528,6 +532,8 @@
   async function hitungAntrean() {
     const el = $('#antreN'); if (!el || !isShe()) return;
     try { const { count } = await sb.from('kimper').select('id', { count: 'exact', head: true }).eq('antre_cetak', true); el.textContent = count || ''; } catch (e) { /* offline */ }
+    const kn = $('#komN'); if (kn) try { const st = isShe() ? ['diajukan', 'perbaikan_dikirim'] : ['perlu_perbaikan'];
+      const { count } = await sb.from('kom').select('id', { count: 'exact', head: true }).in('status', st); kn.textContent = count || ''; } catch (e) { /* offline */ }
     const g = $('#gudN'); if (g) try { const { data } = await sb.from('v_gudang_stok').select('stok,minimum,jenis').eq('aktif', true).eq('jenis', 'habis_pakai');
       const n = (data || []).filter(b => +b.stok < +b.minimum).length; g.textContent = n || ''; g.title = n ? n + ' barang di bawah minimum' : ''; } catch (e) { /* offline */ }
   }
@@ -855,7 +861,7 @@
   });
 
   /* ---------- akun pemakai (SPV / Admin) ---------- */
-  const PERAN = [['staff_she', 'Staff SHE HM — bawahan SPV SHE: proses pengajuan, dokumen, uji, foto, cetak, scan'], ['pic_kontraktor', 'PIC SHE Kontraktor — mengajukan Mine Permit karyawan perusahaannya'], ['pengawas', 'Pengawas — scan & catat pelanggaran'], ['viewer', 'Viewer — hanya melihat (mis. KTT)'],
+  const PERAN = [['staff_she', 'Staff SHE HM — bawahan SPV SHE: proses pengajuan, dokumen, uji, foto, cetak, scan'], ['pic_kontraktor', 'PIC SHE Kontraktor — mengajukan Mine Permit karyawan & komisioning unit perusahaannya'], ['pic_hrga', 'PIC HRGA — mengajukan komisioning kendaraan / unit owner (HM & HK)'], ['pengawas', 'Pengawas — scan & catat pelanggaran'], ['viewer', 'Viewer — hanya melihat (mis. KTT)'],
     ['gudang', 'Admin gudang'], ['pekerja', 'Pekerja — lihat data sendiri'], ['spv', 'SPV SHE — menyetujui Mine Permit & akun'], ['admin', 'Administrator — semua akses']];
   async function viewAkun(v, params) {
     const st = params.get('st') || 'menunggu';
@@ -895,9 +901,10 @@
     $$('.akun').forEach(box => {
       const f = $('form', box); if (!f) return; const id = box.dataset.id;
       const isiJab = () => { const r = f.role.value, kode = f.per.selectedOptions[0]?.dataset.kode, j = f.jabatan.value.trim();
-        const otomatis = !j || /^(PIC SHE|Staff SHE HM|SPV SHE)\b/i.test(j);
+        const otomatis = !j || /^(PIC SHE|PIC HRGA|Staff SHE HM|SPV SHE)\b/i.test(j);
         if (!otomatis) return;
         if (r === 'pic_kontraktor') f.jabatan.value = kode ? 'PIC SHE ' + kode : 'PIC SHE';
+        else if (r === 'pic_hrga') f.jabatan.value = 'PIC HRGA';
         else if (r === 'staff_she') f.jabatan.value = 'Staff SHE HM';
         else if (r === 'spv') f.jabatan.value = 'SPV SHE'; };
       f.role.onchange = () => { $('.per-pic', f).hidden = f.role.value !== 'pic_kontraktor'; isiJab(); };
