@@ -40,7 +40,7 @@
     teks(d.nomor, kx + 13.5, qy + qs + 5.3, muatkan(d.nomor, 27, 6.4), 'bold', 'center');
     // data tengah
     const x0 = bx + bw + 1.6, x1 = kx - 1.6, cw = (x1 - x0 - 1.4) / 2, x2 = x0 + cw + 1.4;
-    if (d.owner === 'HK' && d.logo) { const [iw, ih] = d.logoWH; let h = 5.6, w = h * iw / ih; if (w > x1 - x0) { w = x1 - x0; h = w * ih / iw; } pdf.addImage(d.logo, 'PNG', x0, 4.6 + (5.6 - h) / 2, w, h, undefined, 'FAST'); }
+    if (d.logo) { const [iw, ih] = d.logoWH; let h = 5.6, w = h * iw / ih; if (w > x1 - x0) { w = x1 - x0; h = w * ih / iw; } pdf.addImage(d.logo, 'PNG', x0, 4.6 + (5.6 - h) / 2, w, h, undefined, 'FAST'); }
     else logoHM(pdf, x0, 4.6, 5.6);
     teks('NO. LAMBUNG', x0, 13.6, 5.2);
     teks(d.unit, x0, 19.2, muatkan(d.unit, x1 - x0, 15));
@@ -65,7 +65,7 @@
     pdf.setLineWidth(2.2); pdf.roundedRect(1.1, 1.1, BW - 2.2, BH - 2.2, 3.2, 3.2, 'S');
     // KOP: logo PT wilayah IUP + identitas
     const kh = 12.5;
-    if (d.owner === 'HK' && d.logo) { const [iw, ih] = d.logoWH; let h = kh, w = h * iw / ih; if (w > 92) { w = 92; h = w * ih / iw; } pdf.addImage(d.logo, 'PNG', 7, 5 + (kh - h) / 2, w, h, undefined, 'FAST'); }
+    if (d.logo) { const [iw, ih] = d.logoWH; let h = kh, w = h * iw / ih; if (w > 92) { w = 92; h = w * ih / iw; } pdf.addImage(d.logo, 'PNG', 7, 5 + (kh - h) / 2, w, h, undefined, 'FAST'); }
     else logoHM(pdf, 7, 5, kh);
     teks('SHE DEPARTMENT', BW - 7, 10.2, 10, 'right');
     teks('PADANG KARUNIA GROUP', BW - 7, 15.6, 8, 'right');

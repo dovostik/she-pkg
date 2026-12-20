@@ -258,7 +258,7 @@
 
   /* ================= stiker lolos + QR ================= */
   const LOGO_HM = '<svg class="ks-hm" viewBox="0 0 300 44" role="img" aria-label="PT Hamparan Mulya"><g fill="#000"><rect x="0" y="0" width="8.6" height="42.5" rx="4.3"/><circle cx="14" cy="21.25" r="4.3"/><rect x="19.4" y="0" width="9.2" height="42.5" rx="4.6"/><rect x="31" y="0" width="9" height="42.5" rx="4.5"/><rect x="42" y="8.6" width="7.6" height="26.5" rx="3.8"/><rect x="51.6" y="0" width="9" height="42.5" rx="4.5"/></g><text x="68" y="34" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="27" textLength="230" lengthAdjust="spacingAndGlyphs" fill="#000">PT Hamparan Mulya</text></svg>';
-  const logoOwner = kd => kd === 'HK' ? '<img class="ks-hk" src="img/hk-bw.png" alt="PT Hamparan Karunia">' : LOGO_HM;
+  const logoOwner = kd => kd === 'HK' ? '<img class="ks-hk" src="img/hk-bw.png" alt="PT Hamparan Karunia">' : '<img class="ks-hk" src="img/hm-bw.png" alt="PT Hamparan Mulya">';
   const tglS = s => { if (!s) return '-'; const d = new Date(new Date(s).toLocaleString('en-US', { timeZone: 'Asia/Jakarta' })); return d.getDate() + ' ' + BLN[d.getMonth()].slice(0, 3) + ' ' + d.getFullYear(); };
   function stikerHTML(k, fm) {
     const url = location.origin + location.pathname + '?kom=' + k.token_qr;
@@ -285,7 +285,7 @@
   function cetakStiker(v, k, fm) {
     if (k.status !== 'lolos') { v.innerHTML = '<div class="empty">Stiker hanya untuk unit yang lolos commissioning.</div>'; return; }
     const data = () => ({ unit: k.unit_kode, jenis: [k.jenis_unit, k.type_unit].filter(Boolean).join(' · ') || fm.nama, perusahaan: perNama(k.perusahaan_id), tanggal: tglS(k.lolos_at), nomor: k.nomor_stiker, owner: k.owner || 'HM',
-      url: location.origin + location.pathname + '?kom=' + k.token_qr, owner_nama: own(k.owner).nama, logoSrc: k.owner === 'HK' ? 'img/hk-bw.png' : null });
+      url: location.origin + location.pathname + '?kom=' + k.token_qr, owner_nama: own(k.owner).nama, logoSrc: k.owner === 'HK' ? 'img/hk-bw.png' : 'img/hm-bw.png' });
     const UK = { besar: { t: '100 × 150 mm — default', ket: 'Kertas label lebar <b>100 mm</b>, panjang <b>150 mm</b>. Isi stiker diputar sehingga saat ditempel terbaca <b>horizontal 150 × 100 mm</b>.', balik: 'Jangan diputar (driver printer kertasnya diatur 150 × 100 landscape)' },
       kecil: { t: '100 × 50 mm', ket: 'Kertas label 100 × 50 mm landscape.', balik: 'Putar 90° (driver kertasnya diatur 50 × 100)' } };
     let uk = 'besar';
