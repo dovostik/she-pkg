@@ -666,7 +666,7 @@
         '<label class="lbl">Subkon / vendor (keterangan)<input name="subkon" placeholder="boleh kosong"></label>' +
         '<label class="lbl">Gol. darah<select name="gd"><option value="">—</option>' + ['A', 'B', 'AB', 'O', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map(g => '<option>' + g + '</option>').join('') + '</select></label>' +
         '</div></details>') + '</fieldset>' +
-      '<fieldset class="kim-only"><legend>SIM</legend><div class="grid3">' +
+      '<fieldset class="kim-only"><legend>SIM</legend><p class="muted small" style="margin:0 0 .4rem">Wajib untuk <b>FULL ACCESS</b> bila unit mensyaratkan SIM. Untuk <b>RESTRICTED</b> boleh dikosongkan.</p><div class="grid3">' +
         '<label class="lbl">Golongan<select name="sim_jenis"><option value="">— tidak ada —</option>' + ['A', 'B I', 'B I Umum', 'B II', 'B II Umum', 'C'].map(s => '<option' + (s === lama?.sim_jenis ? ' selected' : '') + '>' + s + '</option>').join('') + '</select></label>' +
         '<label class="lbl">Nomor SIM<input name="sim_nomor" inputmode="numeric" value="' + esc(lama?.sim_nomor || '') + '"></label>' +
         '<label class="lbl">Berlaku sampai<input type="date" name="sim_berlaku" value="' + esc(lama?.sim_berlaku || '') + '"></label></div></fieldset>' +
