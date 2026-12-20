@@ -269,10 +269,20 @@
   }
   function cetakStiker(v, k, fm) {
     if (k.status !== 'lolos') { v.innerHTML = '<div class="empty">Stiker hanya untuk unit yang lolos komisioning.</div>'; return; }
-    v.innerHTML = '<div class="actions no-print"><a class="btn ghost" href="#/komisioning/' + k.id + '">‹ Kembali</a><label class="lbl" style="margin:0">Jumlah<select id="jml">' + [1, 2, 4].map(n => '<option>' + n + '</option>').join('') + '</select></label><button class="btn primary" onclick="window.print()">🖨 Cetak stiker</button></div>' +
-      '<p class="muted small no-print">Ukuran stiker <b>10 × 5 cm</b> (landscape), satu stiker per lembar. Hitam murni untuk printer thermal transfer (ribbon resin). Saat mencetak pilih ukuran kertas 100 × 50 mm, margin <b>None</b>, skala 100%, centang <b>Background graphics</b> — lalu tempel di kaca depan / kabin unit.</p><div id="lembar" class="kom-lembar"></div>';
-    const isi = () => { $('#lembar').innerHTML = Array.from({ length: +$('#jml').value }, () => stikerHTML(k, fm)).join(''); };
-    $('#jml').onchange = isi; isi();
+    const data = () => ({ unit: k.unit_kode, jenis: [k.jenis_unit, k.type_unit].filter(Boolean).join(' · ') || fm.nama, perusahaan: perNama(k.perusahaan_id), tanggal: tglP(k.lolos_at), nomor: k.nomor_stiker,
+      url: location.origin + location.pathname + '?kom=' + k.token_qr, owner_nama: own(k.owner).nama, logoSrc: 'img/' + String(k.owner || 'hm').toLowerCase() + '-bw.png' });
+    v.innerHTML = '<div class="page-head no-print"><div><a class="back" href="#/komisioning/' + k.id + '">‹ ' + esc(k.unit_kode) + '</a><h1>Cetak stiker lolos komisioning</h1>' +
+      '<div class="muted">Kertas stiker <b>100 × 50 mm</b> (landscape) · hitam murni untuk printer thermal transfer ribbon resin · 1 stiker per halaman</div></div></div>' +
+      '<div class="box no-print kom-cetak"><label class="lbl" style="margin:0">Jumlah stiker<input type="number" id="jml" min="1" max="20" value="1" inputmode="numeric"></label>' +
+      '<label class="cek"><input type="checkbox" id="putar"> <span class="small">Putar 90° (centang bila hasil cetak menyamping / terbelah ke 2 stiker — driver kertasnya diatur 50 × 100)</span></label>' +
+      '<div class="actions"><button class="btn primary" id="sPdf">⬇ Unduh PDF stiker (100×50 mm)</button><button class="btn" id="sLs">🖨 Cetak langsung ke printer label</button></div>' +
+      '<p class="small muted">PDF berukuran halaman pasti 100 × 50 mm — buka lalu cetak dengan skala <b>Actual size / 100%</b>. Cetak langsung memakai halaman terkunci 100 × 50 mm, margin 0.</p></div>' +
+      '<div class="kom-lembar">' + stikerHTML(k, fm) + '</div>';
+    const jml = () => Math.min(20, Math.max(1, +$('#jml').value || 1));
+    $('#sPdf').onclick = async e => { const b = e.target; A().busy(b, true);
+      try { await window.StikerKom.unduhPdf(data(), jml(), 'Stiker komisioning ' + k.unit_kode + ' ' + k.nomor_stiker + ' (' + jml() + ' stiker 100x50)'); A().toast('PDF stiker diunduh'); }
+      catch (er) { A().toast(A().errMsg(er), 'err'); } A().busy(b, false); };
+    $('#sLs').onclick = async e => { try { await window.StikerKom.cetakLangsung(stikerHTML(k, fm), jml(), $('#putar').checked, 'Stiker ' + esc(k.unit_kode)); } catch (er) { A().toast(A().errMsg(er), 'err'); } };
   }
 
   /* ================= publik: cek stiker via QR ================= */

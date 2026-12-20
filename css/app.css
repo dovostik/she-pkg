@@ -534,3 +534,4 @@ body.sk-kunci { overflow: hidden; }
 .kom-own-op img { height: 26px; max-width: 120px; object-fit: contain; } .kom-own-op span { font-weight: 700; }
 .kom-own-op:has(input:checked) { border-color: #034896; background: #eef4fc; box-shadow: 0 0 0 2px #034896 inset; }
 .kom-ubahown { margin-top: .6rem; display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; } .kom-ubahown select { width: auto; min-height: 34px; }
+.kom-cetak { display: grid; gap: .6rem; } .kom-cetak input[type=number] { max-width: 120px; } .kom-cetak .cek { display: flex; gap: .5rem; align-items: flex-start; }
