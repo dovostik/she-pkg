@@ -270,22 +270,42 @@
       '<div class="ks-qr">' + qr + '<small>Scan cek keabsahan</small><b class="ks-no">' + esc(k.nomor_stiker) + '</b></div>' +
       '<div class="ks-kaki">WILAYAH IUP ' + esc(own(k.owner).nama.toUpperCase()) + ' — DICABUT BILA BAGIAN KRITIS HILANG / RUSAK</div></div>';
   }
+  /* stiker besar: horizontal 150 × 100 mm (dicetak di kertas label 100 mm × 150 mm) */
+  function stikerBesarHTML(k, fm) {
+    const url = location.origin + location.pathname + '?kom=' + k.token_qr;
+    let qr = ''; try { const q = qrcode(0, 'M'); q.addData(url); q.make(); qr = q.createSvgTag({ cellSize: 3, margin: 0, scalable: true }); } catch (e) { }
+    return '<div class="kom-stb"><div class="sb-pita"><b>LOLOS</b><span>COMMISSIONING</span><small>SHE DEPT<br>PKG</small></div>' +
+      '<div class="sb-kiri"><div class="sb-own">' + logoOwner(k.owner) + '</div><small>No. lambung</small><div class="sb-unit">' + esc(k.unit_kode) + '</div>' +
+      '<div class="sb-grid"><div><small>Jenis / type</small><b>' + esc([k.jenis_unit, k.type_unit].filter(Boolean).join(' · ') || fm.nama) + '</b></div><div><small>Perusahaan</small><b>' + esc(perNama(k.perusahaan_id)) + '</b></div>' +
+      '<div><small>Tanggal lolos</small><b>' + tglS(k.lolos_at) + '</b></div></div></div>' +
+      '<div class="sb-qr">' + qr + '<small>Scan cek keabsahan</small><b>' + esc(k.nomor_stiker) + '</b></div>' +
+      '<div class="sb-kaki">WILAYAH IUP ' + esc(own(k.owner).nama.toUpperCase()) + ' — DICABUT BILA BAGIAN KRITIS HILANG / RUSAK</div></div>';
+  }
   function cetakStiker(v, k, fm) {
     if (k.status !== 'lolos') { v.innerHTML = '<div class="empty">Stiker hanya untuk unit yang lolos commissioning.</div>'; return; }
     const data = () => ({ unit: k.unit_kode, jenis: [k.jenis_unit, k.type_unit].filter(Boolean).join(' · ') || fm.nama, perusahaan: perNama(k.perusahaan_id), tanggal: tglS(k.lolos_at), nomor: k.nomor_stiker, owner: k.owner || 'HM',
       url: location.origin + location.pathname + '?kom=' + k.token_qr, owner_nama: own(k.owner).nama, logoSrc: k.owner === 'HK' ? 'img/hk-bw.png' : null });
+    const UK = { besar: { t: '100 × 150 mm — default', ket: 'Kertas label lebar <b>100 mm</b>, panjang <b>150 mm</b>. Isi stiker diputar sehingga saat ditempel terbaca <b>horizontal 150 × 100 mm</b>.', balik: 'Jangan diputar (driver printer kertasnya diatur 150 × 100 landscape)' },
+      kecil: { t: '100 × 50 mm', ket: 'Kertas label 100 × 50 mm landscape.', balik: 'Putar 90° (driver kertasnya diatur 50 × 100)' } };
+    let uk = 'besar';
     v.innerHTML = '<div class="page-head no-print"><div><a class="back" href="#/komisioning/' + k.id + '">‹ ' + esc(k.unit_kode) + '</a><h1>Cetak stiker lolos commissioning</h1>' +
-      '<div class="muted">Kertas stiker <b>100 × 50 mm</b> (landscape) · hitam murni untuk printer thermal transfer ribbon resin · 1 stiker per halaman</div></div></div>' +
-      '<div class="box no-print kom-cetak"><label class="lbl" style="margin:0">Jumlah stiker<input type="number" id="jml" min="1" max="20" value="1" inputmode="numeric"></label>' +
-      '<label class="cek"><input type="checkbox" id="putar"> <span class="small">Putar 90° (centang bila hasil cetak menyamping / terbelah ke 2 stiker — driver kertasnya diatur 50 × 100)</span></label>' +
-      '<div class="actions"><button class="btn primary" id="sPdf">⬇ Unduh PDF stiker (100×50 mm)</button><button class="btn" id="sLs">🖨 Cetak langsung ke printer label</button></div>' +
-      '<p class="small muted">PDF berukuran halaman pasti 100 × 50 mm — buka lalu cetak dengan skala <b>Actual size / 100%</b>. Cetak langsung memakai halaman terkunci 100 × 50 mm, margin 0.</p></div>' +
-      '<div class="kom-lembar">' + stikerHTML(k, fm) + '</div>';
+      '<div class="muted">Hitam murni untuk printer thermal transfer ribbon resin · 1 stiker per halaman</div></div></div>' +
+      '<div class="box no-print kom-cetak"><div class="seg-tab" id="ukTab">' + Object.keys(UK).map(x => '<a href="#" data-uk="' + x + '" class="' + (x === uk ? 'on' : '') + '">' + UK[x].t + '</a>').join('') + '</div>' +
+      '<p class="small" id="ukKet"></p><label class="lbl" style="margin:0">Jumlah stiker<input type="number" id="jml" min="1" max="20" value="1" inputmode="numeric"></label>' +
+      '<label class="cek"><input type="checkbox" id="putar"> <span class="small" id="ukBalik"></span></label>' +
+      '<div class="actions"><button class="btn primary" id="sPdf"></button><button class="btn" id="sLs">🖨 Cetak langsung ke printer label</button></div>' +
+      '<p class="small muted">Buka PDF lalu cetak dengan skala <b>Actual size / 100%</b>. Cetak langsung memakai ukuran halaman terkunci, margin 0.</p></div>' +
+      '<div class="kom-lembar" id="pratinjau"></div>';
+    const tampil = () => { $('#ukKet').innerHTML = UK[uk].ket; $('#ukBalik').textContent = UK[uk].balik; $('#sPdf').textContent = '⬇ Unduh PDF stiker (' + (uk === 'besar' ? '100×150' : '100×50') + ' mm)';
+      $('#pratinjau').innerHTML = uk === 'besar' ? stikerBesarHTML(k, fm) : stikerHTML(k, fm); $('#putar').checked = false;
+      v.querySelectorAll('#ukTab a').forEach(a => a.classList.toggle('on', a.dataset.uk === uk)); };
+    v.querySelectorAll('#ukTab a').forEach(a => { a.onclick = e => { e.preventDefault(); uk = a.dataset.uk; tampil(); }; });
+    tampil();
     const jml = () => Math.min(20, Math.max(1, +$('#jml').value || 1));
     $('#sPdf').onclick = async e => { const b = e.target; A().busy(b, true);
-      try { await window.StikerKom.unduhPdf(data(), jml(), 'Stiker commissioning ' + k.unit_kode + ' ' + k.nomor_stiker + ' (' + jml() + ' stiker 100x50)'); A().toast('PDF stiker diunduh'); }
+      try { await window.StikerKom.unduhPdf(data(), jml(), 'Stiker commissioning ' + k.unit_kode + ' ' + k.nomor_stiker + ' (' + jml() + 'x ' + (uk === 'besar' ? '100x150' : '100x50') + ' mm)', uk, $('#putar').checked); A().toast('PDF stiker diunduh'); }
       catch (er) { A().toast(A().errMsg(er), 'err'); } A().busy(b, false); };
-    $('#sLs').onclick = async e => { try { await window.StikerKom.cetakLangsung(stikerHTML(k, fm), jml(), $('#putar').checked, 'Stiker ' + esc(k.unit_kode)); } catch (er) { A().toast(A().errMsg(er), 'err'); } };
+    $('#sLs').onclick = async () => { try { await window.StikerKom.cetakLangsung(uk === 'besar' ? stikerBesarHTML(k, fm) : stikerHTML(k, fm), jml(), $('#putar').checked, 'Stiker ' + esc(k.unit_kode), uk); } catch (er) { A().toast(A().errMsg(er), 'err'); } };
   }
 
   /* ================= publik: cek stiker via QR ================= */

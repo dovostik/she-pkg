@@ -536,3 +536,22 @@ body.sk-kunci { overflow: hidden; }
 .kom-own-op:has(input:checked) { border-color: #034896; background: #eef4fc; box-shadow: 0 0 0 2px #034896 inset; }
 .kom-ubahown { margin-top: .6rem; display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; } .kom-ubahown select { width: auto; min-height: 34px; }
 .kom-cetak { display: grid; gap: .6rem; } .kom-cetak input[type=number] { max-width: 120px; } .kom-cetak .cek { display: flex; gap: .5rem; align-items: flex-start; }
+
+/* stiker besar 150 × 100 mm (horizontal), dicetak di kertas label 100 × 150 */
+.kom-stb { position: relative; width: 150mm; height: 100mm; box-sizing: border-box; border: 2.2mm solid #000; border-radius: 3.2mm; background: #fff; font-family: Arial, Helvetica, sans-serif; color: #000; overflow: hidden;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact; flex-shrink: 0; }
+.kom-stb * { color: #000; box-sizing: border-box; }
+.sb-pita { position: absolute; left: 1.8mm; top: 1.8mm; right: 1.8mm; height: 19mm; background: #000; border-radius: 1.8mm; display: flex; align-items: baseline; gap: 4mm; padding: 0 4mm; line-height: 19mm; }
+.sb-pita, .sb-pita * { color: #fff !important; } .sb-pita b { font-size: 34pt; font-weight: 900; } .sb-pita span { font-size: 21pt; font-weight: 900; flex: 1; white-space: nowrap; }
+.sb-pita small { font-size: 9pt; font-weight: 700; line-height: 1.25; text-align: right; align-self: center; }
+.sb-kiri { position: absolute; left: 4.8mm; top: 25.3mm; width: 81mm; }
+.sb-own { height: 9mm; display: flex; align-items: center; margin-bottom: 3mm; } .sb-own svg.ks-hm, .sb-own img.ks-hk { height: 9mm; width: auto; max-width: 100%; display: block; }
+.sb-kiri > small, .sb-grid small { display: block; font-size: 8.5pt; font-weight: 700; text-transform: uppercase; letter-spacing: .3px; }
+.sb-unit { font-size: 36pt; font-weight: 900; line-height: 1; padding-bottom: 1.6mm; border-bottom: .6mm solid #000; white-space: nowrap; overflow: hidden; }
+.sb-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2.6mm 4mm; margin-top: 3mm; } .sb-grid > div { min-width: 0; } .sb-grid > div:last-child { grid-column: 1 / -1; }
+.sb-grid b { display: block; font-size: 13pt; line-height: 1.08; overflow-wrap: anywhere; }
+.sb-qr { position: absolute; right: 3.8mm; top: 24.8mm; width: 51mm; text-align: center; } .sb-qr svg { width: 47mm; height: 47mm; display: block; margin: 0 auto; shape-rendering: crispEdges; }
+.sb-qr svg rect { fill: #fff; } .sb-qr svg path { fill: #000; } .sb-qr small { display: block; font-size: 8.5pt; font-weight: 700; margin-top: 1.4mm; } .sb-qr b { display: block; font-size: 13pt; font-weight: 900; white-space: nowrap; margin-top: .6mm; }
+.sb-kaki { position: absolute; left: 1.8mm; right: 1.8mm; bottom: 1.6mm; border-top: .6mm solid #000; padding-top: 1.6mm; text-align: center; font-size: 9pt; font-weight: 700; white-space: nowrap; overflow: hidden; }
+#pratinjau { overflow-x: auto; }
+@media print { .kom-lembar > .kom-stb { break-after: page; } }
