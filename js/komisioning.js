@@ -257,7 +257,7 @@
   }
 
   /* ================= stiker lolos + QR ================= */
-  const LOGO_HM = '<svg class="ks-hm" viewBox="0 0 300 44" role="img" aria-label="PT Hamparan Mulya"><g fill="#000"><rect x="0" y="0" width="8.6" height="42.5" rx="4.3"/><rect x="7.5" y="18.2" width="13" height="6.2" rx="3.1"/><rect x="19.4" y="0" width="9.2" height="42.5" rx="4.6"/><rect x="30.2" y="0" width="10" height="42.5" rx="5"/><rect x="40.2" y="8.6" width="10" height="26.5" rx="5"/><rect x="50.8" y="0" width="9.6" height="42.5" rx="4.8"/></g><text x="68" y="34" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="27" textLength="230" lengthAdjust="spacingAndGlyphs" fill="#000">PT Hamparan Mulya</text></svg>';
+  const LOGO_HM = '<svg class="ks-hm" viewBox="0 0 300 44" role="img" aria-label="PT Hamparan Mulya"><g fill="#000"><rect x="0" y="0" width="8.6" height="42.5" rx="4.3"/><circle cx="14" cy="21.25" r="4.3"/><rect x="19.4" y="0" width="9.2" height="42.5" rx="4.6"/><rect x="30.2" y="0" width="10" height="42.5" rx="5"/><rect x="40.2" y="8.6" width="10" height="26.5" rx="5"/><rect x="50.8" y="0" width="9.6" height="42.5" rx="4.8"/></g><text x="68" y="34" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="27" textLength="230" lengthAdjust="spacingAndGlyphs" fill="#000">PT Hamparan Mulya</text></svg>';
   const logoOwner = kd => kd === 'HK' ? '<img class="ks-hk" src="img/hk-bw.png" alt="PT Hamparan Karunia">' : LOGO_HM;
   const tglS = s => { if (!s) return '-'; const d = new Date(new Date(s).toLocaleString('en-US', { timeZone: 'Asia/Jakarta' })); return d.getDate() + ' ' + BLN[d.getMonth()].slice(0, 3) + ' ' + d.getFullYear(); };
   function stikerHTML(k, fm) {
@@ -274,11 +274,12 @@
   function stikerBesarHTML(k, fm) {
     const url = location.origin + location.pathname + '?kom=' + k.token_qr;
     let qr = ''; try { const q = qrcode(0, 'M'); q.addData(url); q.make(); qr = q.createSvgTag({ cellSize: 3, margin: 0, scalable: true }); } catch (e) { }
-    return '<div class="kom-stb"><div class="sb-pita"><b>LOLOS</b><span>COMMISSIONING</span><small>SHE DEPT<br>PKG</small></div>' +
-      '<div class="sb-kiri"><div class="sb-own">' + logoOwner(k.owner) + '</div><small>No. lambung</small><div class="sb-unit">' + esc(k.unit_kode) + '</div>' +
+    return '<div class="kom-stb"><div class="sb-kop"><div class="sb-logo">' + logoOwner(k.owner) + '</div><div class="sb-idt"><b>SHE DEPARTMENT</b><small>PADANG KARUNIA GROUP</small></div></div>' +
+      '<div class="sb-pita">LOLOS COMMISSIONING</div>' +
+      '<div class="sb-kiri"><small>No. lambung</small><div class="sb-unit">' + esc(k.unit_kode) + '</div>' +
       '<div class="sb-grid"><div><small>Jenis / type</small><b>' + esc([k.jenis_unit, k.type_unit].filter(Boolean).join(' · ') || fm.nama) + '</b></div><div><small>Perusahaan</small><b>' + esc(perNama(k.perusahaan_id)) + '</b></div>' +
-      '<div><small>Tanggal lolos</small><b>' + tglS(k.lolos_at) + '</b></div></div></div>' +
-      '<div class="sb-qr">' + qr + '<small>Scan cek keabsahan</small><b>' + esc(k.nomor_stiker) + '</b></div>' +
+      '<div><small>Tanggal lolos</small><b>' + tglS(k.lolos_at) + '</b></div><div><small>No. stiker</small><b class="nw">' + esc(k.nomor_stiker) + '</b></div></div></div>' +
+      '<div class="sb-qr">' + qr + '<small>Scan cek keabsahan</small></div>' +
       '<div class="sb-kaki">WILAYAH IUP ' + esc(own(k.owner).nama.toUpperCase()) + ' — DICABUT BILA BAGIAN KRITIS HILANG / RUSAK</div></div>';
   }
   function cetakStiker(v, k, fm) {

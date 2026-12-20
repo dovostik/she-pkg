@@ -2,7 +2,7 @@
    - File aplikasi: ambil dari jaringan (maks 4 detik), bila gagal pakai salinan di HP.
    - Library CDN (versi tetap): pakai salinan di HP.
    - Data Supabase tidak disimpan di sini (diatur aplikasi sendiri). */
-const VERSI = 'she-pkg-v46';
+const VERSI = 'she-pkg-v47';
 const APP = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'css/card.css',
   'js/config.js', 'js/card.js', 'js/foto.js', 'js/scan.js', 'js/hazard.js', 'js/ujian.js', 'js/apd.js', 'js/gudang.js', 'js/dash.js', 'js/sketsa.js', 'js/investigasi.js', 'js/komisioning.js', 'js/sampah.js', 'js/stikerpdf.js', 'lib/jspdf.umd.min.js', 'js/pasang.js', 'js/push.js', 'js/app.js',
   'img/hm.png', 'img/pkg-mark.svg', 'img/k3.png', 'img/ttd.png', 'img/hk.png', 'img/hm-bw.png', 'img/hk-bw.png', 'img/ttd-hk.png', 'img/icon-192.png', 'img/favicon-32.png', 'img/badge.png', 'img/icon-512.png', 'img/apple-touch-icon.png', 'img/rambu/1.jpg', 'img/rambu/2.jpg', 'img/rambu/3.jpg', 'img/rambu/4.jpg', 'img/rambu/5.jpg', 'img/apd/helm.png', 'img/apd/kacamata.png', 'img/apd/rompi.jpg', 'img/apd/sepatu-ka.png', 'img/apd/sepatu-ki.png', 'img/pkg-logo-teks.png'];
