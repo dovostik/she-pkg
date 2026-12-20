@@ -258,12 +258,12 @@
       '<div><small>Jenis / type</small><b>' + esc([k.jenis_unit, k.type_unit].filter(Boolean).join(' · ') || fm.nama) + '</b></div><div><small>Perusahaan</small><b>' + esc(perNama(k.perusahaan_id)) + '</b></div>' +
       '<div><small>Tanggal lolos</small><b>' + tglP(k.lolos_at) + '</b></div><div><small>No. stiker</small><b class="nw">' + esc(k.nomor_stiker) + '</b></div></div>' +
       '<div class="ks-qr">' + qr + '<small>Scan cek keabsahan</small></div>' +
-      '<div class="ks-kaki">PT Hamparan Mulya · PT Hamparan Karunia — stiker dicabut bila bagian kritis hilang / rusak saat inspeksi</div></div>';
+      '<div class="ks-kaki">PT HAMPARAN MULYA · PT HAMPARAN KARUNIA — DICABUT BILA BAGIAN KRITIS HILANG / RUSAK</div></div>';
   }
   function cetakStiker(v, k, fm) {
     if (k.status !== 'lolos') { v.innerHTML = '<div class="empty">Stiker hanya untuk unit yang lolos komisioning.</div>'; return; }
     v.innerHTML = '<div class="actions no-print"><a class="btn ghost" href="#/komisioning/' + k.id + '">‹ Kembali</a><label class="lbl" style="margin:0">Jumlah<select id="jml">' + [1, 2, 4].map(n => '<option>' + n + '</option>').join('') + '</select></label><button class="btn primary" onclick="window.print()">🖨 Cetak stiker</button></div>' +
-      '<p class="muted small no-print">Ukuran stiker <b>10 × 5 cm</b> (landscape), satu stiker per lembar. Saat mencetak pilih ukuran kertas 100 × 50 mm, margin <b>None</b>, skala 100% — lalu tempel di kaca depan / kabin unit.</p><div id="lembar" class="kom-lembar"></div>';
+      '<p class="muted small no-print">Ukuran stiker <b>10 × 5 cm</b> (landscape), satu stiker per lembar. Hitam murni untuk printer thermal transfer (ribbon resin). Saat mencetak pilih ukuran kertas 100 × 50 mm, margin <b>None</b>, skala 100%, centang <b>Background graphics</b> — lalu tempel di kaca depan / kabin unit.</p><div id="lembar" class="kom-lembar"></div>';
     const isi = () => { $('#lembar').innerHTML = Array.from({ length: +$('#jml').value }, () => stikerHTML(k, fm)).join(''); };
     $('#jml').onchange = isi; isi();
   }
