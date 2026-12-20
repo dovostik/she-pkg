@@ -506,3 +506,13 @@ body.sk-kunci { overflow: hidden; }
 .kom-cek.ok .kc-status { background: #dcf3e5; color: #015a20; border: 2px solid #12b76a; } .kom-cek.gagal .kc-status { background: #fee4e2; color: #912018; border: 2px solid #f04438; }
 .kc-foto { width: 100%; max-width: 420px; border-radius: 10px; margin-bottom: .6rem; } .kom-cek .tbl { text-align: left; }
 .dgrid .box.lebar { grid-column: span 2; overflow-x: auto; } @media (max-width: 720px) { .dgrid .box.lebar { grid-column: auto; } }
+/* tempat sampah */
+.sampah-zona { display: flex; gap: .8rem; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-top: 1.2rem; border-color: #f2c4c4; background: #fffafa; }
+.sampah-zona .actions { margin: 0; }
+.sampah-ls { margin: .2rem 0 .6rem 1.1rem; padding: 0; font-size: .9rem; } .sampah-ls.lepas { color: #475467; }
+.sampah-tolak { background: #fde8e8; border: 1px solid #f5c2c2; color: #8b1a1a; border-radius: 8px; padding: .6rem .8rem; margin: .5rem 0; }
+.sampah-tolak small { display: block; color: #8b1a1a; }
+.sampah-list { display: grid; gap: .6rem; } .sampah-it { display: flex; gap: .8rem; align-items: flex-start; } .sampah-it .grow { flex: 1; min-width: 0; } .sampah-it .actions { margin: 0; flex-shrink: 0; }
+.badge.sb-hapus { background: #fde8e8; color: #8b1a1a; } .badge.sb-batal { background: #fff3c4; color: #6b4e00; }
+.sampah-btn { padding: .15rem .4rem; min-height: 0; line-height: 1.1; }
+@media (max-width: 640px) { .sampah-it { flex-direction: column; } }

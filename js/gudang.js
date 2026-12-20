@@ -156,9 +156,9 @@
       (boleh() ? '<div class="actions"><button class="btn primary" id="pjBaru">+ Pinjam alat</button></div>' : '') + '</div>' + tabs('pinjam') +
       '<h3>Sedang dipinjam (' + aktif.length + ')</h3>' + (aktif.length ? '<div class="apd-list">' + aktif.map(r => '<div class="row"><div class="grow"><b>' + esc(nmB(r.barang_id)) + '</b>' + (r.qty > 1 ? ' ×' + fmt(r.qty) : '') +
         '<small>' + esc(r.peminjam) + (r.departemen ? ' · ' + esc(r.departemen) : '') + ' · ' + esc(r.keperluan) + ' · sejak ' + tgl(r.at) + (r.rencana_kembali ? ' · kembali ' + tgl(r.rencana_kembali) : '') + '</small></div>' +
-        (r.rencana_kembali && r.rencana_kembali < h ? '<span class="apd-chip merah">terlambat</span>' : '') + (boleh() ? '<button class="btn sm" data-kb="' + r.id + '">Kembali</button>' : '') + '</div>').join('') + '</div>' : '<p class="muted">Tidak ada alat yang dipinjam.</p>') +
+        (r.rencana_kembali && r.rencana_kembali < h ? '<span class="apd-chip merah">terlambat</span>' : '') + (boleh() ? '<button class="btn sm" data-kb="' + r.id + '">Kembali</button>' : '') + (window.Sampah ? Sampah.btn('gudang_pinjam', r.id, 'peminjaman') : '') + '</div>').join('') + '</div>' : '<p class="muted">Tidak ada alat yang dipinjam.</p>') +
       '<h3>Riwayat</h3>' + (selesai.length ? '<table class="tbl"><thead><tr><th>Alat</th><th>Peminjam</th><th>Keperluan</th><th>Pinjam</th><th>Kembali</th><th>Kondisi</th></tr></thead><tbody>' +
-        selesai.map(r => '<tr><td>' + esc(nmB(r.barang_id)) + '</td><td>' + esc(r.peminjam) + '</td><td>' + esc(r.keperluan) + '</td><td>' + tgl(r.at) + '</td><td>' + tgl(r.kembali_at) + '</td><td>' + esc(r.kembali_kondisi) + (r.kembali_catatan ? ' — ' + esc(r.kembali_catatan) : '') + '</td></tr>').join('') + '</tbody></table>' : '<p class="muted">Belum ada.</p>');
+        selesai.map(r => '<tr><td>' + esc(nmB(r.barang_id)) + '</td><td>' + esc(r.peminjam) + '</td><td>' + esc(r.keperluan) + '</td><td>' + tgl(r.at) + '</td><td>' + tgl(r.kembali_at) + '</td><td>' + esc(r.kembali_kondisi) + (r.kembali_catatan ? ' — ' + esc(r.kembali_catatan) : '') + (window.Sampah ? ' ' + Sampah.btn('gudang_pinjam', r.id, 'peminjaman') : '') + '</td></tr>').join('') + '</tbody></table>' : '<p class="muted">Belum ada.</p>');
     if (!boleh()) return;
     $('#pjBaru').onclick = () => formPinjam();
     $$('[data-kb]').forEach(b => b.onclick = () => {
@@ -219,7 +219,7 @@
         Object.entries(perDept).sort((a, b) => b[1] - a[1]).map(([k, n]) => '<tr><td>' + esc(k) + '</td><td>' + fmt(n) + '</td></tr>').join('') + '</tbody></table></div>' : '') + '</div>' +
       '<div class="box"><h3>Rincian (' + rows.length + ' transaksi)</h3>' + (rows.length ? '<table class="tbl"><thead><tr><th>Tanggal</th><th>Jenis</th><th>Barang</th><th>Ukuran</th><th>Jumlah</th><th>Penerima / sumber</th><th>Departemen</th><th>Keperluan / ket.</th></tr></thead><tbody>' +
         rows.map(r => '<tr><td>' + tgl(r.tgl) + '</td><td>' + (TIPE[r.tipe] || r.tipe) + '</td><td>' + esc(nmB(r.barang_id)) + '</td><td>' + esc(r.ukuran) + '</td><td>' + (r.tipe === 'opname' ? (r.selisih > 0 ? '+' : '') + fmt(r.selisih) + ' → ' + fmt(r.stok_akhir) : fmt(r.qty)) + '</td>' +
-          '<td>' + esc(r.penerima || r.sumber || '') + '</td><td>' + esc(r.departemen || '') + '</td><td>' + esc([r.keperluan, r.keterangan].filter(Boolean).join(' — ')) + '</td></tr>').join('') + '</tbody></table>' : '<p class="muted">Tidak ada transaksi pada periode ini.</p>') + '</div>';
+          '<td>' + esc(r.penerima || r.sumber || '') + '</td><td>' + esc(r.departemen || '') + '</td><td>' + esc([r.keperluan, r.keterangan].filter(Boolean).join(' — ')) + (window.Sampah ? ' ' + Sampah.btn('gudang_tx', r.id, 'transaksi') : '') + '</td></tr>').join('') + '</tbody></table>' : '<p class="muted">Tidak ada transaksi pada periode ini.</p>') + '</div>';
     $('#lf').onsubmit = e => { e.preventDefault(); const d = new FormData(e.target); const pp = d.get('p');
       if (pp !== 'custom') { d.set('dari', pr[pp][0]); d.set('sampai', pr[pp][1]); }
       location.hash = '#/gudang/laporan?' + new URLSearchParams([...d]).toString(); };

@@ -132,6 +132,7 @@
     if (isShe() || role() === 'gudang') nav.push(['apd', 'APD'], ['gudang', 'Gudang <i class="nbadge" id="gudN"></i>']);
     nav.splice(0, 0, ['hazard', 'Hazard']);
     if (canApprove()) nav.push(['akun', 'Akun']);
+    if (['admin', 'spv'].includes(role())) nav.push(['sampah', '🗑 Sampah']);
     document.body.innerHTML =
       '<header class="top no-print"><a class="brand" href="#/mp">' + LOGO + '<span><b>SHE PKG</b><small>PT Hamparan Mulya · PT Hamparan Karunia</small></span></a>' +
       '<nav>' + nav.map(([h, t]) => '<a href="#/' + h + '" data-nav="' + h + '">' + t + '</a>').join('') + '</nav>' +
@@ -177,7 +178,7 @@
     $$('[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === parts[0] || (!parts[0] && a.dataset.nav === (bisaDash() ? 'dashboard' : role() === 'pic_hrga' ? 'komisioning' : 'mp'))));
     const v = $('#view'); v.innerHTML = '<div class="loading">Memuat…</div>'; window.scrollTo(0, 0);
     if (window.Scan) Scan.stop();
-    try {
+    const jalan = async () => {
       if (!parts[0] && bisaDash()) return await Dash.view(v, ['dashboard'], params);
       if (!parts[0] && role() === 'pic_hrga') return await Kom.view(v, ['komisioning'], params);
       if (parts[0] === 'komisioning') return await Kom.view(v, parts, params);
@@ -194,7 +195,12 @@
       if (parts[0] === 'dashboard') return await Dash.view(v, parts, params);
       if (parts[0] === 'ujian') return await Ujian.viewBank(v);
       if (parts[0] === 'akun' && canApprove()) return await viewAkun(v, params);
+      if (parts[0] === 'sampah') return await Sampah.view(v, parts, params);
       v.innerHTML = '<p>Halaman tidak ditemukan.</p>';
+    };
+    try {
+      await jalan();
+      if (window.Sampah && h === location.hash.replace(/^#\/?/, '')) Sampah.pasang(v, parts, params);
     } catch (e) { console.error(e);
       v.innerHTML = !navigator.onLine || /fetch|network|load failed/i.test(errMsg(e))
         ? '<div class="empty"><b>Tanpa sinyal.</b><br>Halaman ini butuh internet.' + (canScan() ? ' <b>Scan Mine Permit</b> & catat pelanggaran tetap bisa dipakai offline.<br><br><a class="btn primary" href="#/scan">Buka Scan</a>' : '') + '</div>'
@@ -807,7 +813,6 @@
     if (isShe() && p.status === 'uji' && (nkP || units.some(u => u.lulus))) btns.push(['menunggu_approval', 'Kirim ke SPV untuk persetujuan', 'primary']);
     if (canApprove() && p.status === 'menunggu_approval') btns.push(['disetujui', p.jenis === 'perpanjangan' ? 'LULUS — setujui & perpanjang' : 'LULUS — terbitkan Mine Permit', 'primary'], ['tidaklulus', 'TIDAK LULUS', 'danger']);
     if (isShe() && !final) btns.push(['ditolak', 'Tolak', 'danger']);
-    if ((isShe() || isPic()) && p.status === 'draft') btns.push(['hapus', 'Hapus draft', 'ghost']);
     if (p.status === 'disetujui' && p.kimper_id) btns.push(['lihat', 'Buka Mine Permit', 'primary'], ['cetak', 'Cetak', '']);
     act.innerHTML = btns.map(([s, t, c]) => '<button class="btn ' + c + '" data-go="' + s + '">' + t + '</button>').join('') || '<span class="muted">Tidak ada tindakan untuk peran Anda.</span>';
     Ujian.kotakPermohonan($('#ujianbox'), p, isShe()).catch(e => { const b = $('#ujianbox'); if (b) b.innerHTML = '<h3>Ujian teori</h3><p class="err small">' + esc(errMsg(e)) + '</p>'; });
@@ -958,7 +963,7 @@
     if (f.q) qy = qy.ilike('karyawan.nama', '%' + f.q.replace(/[%,()]/g, ' ') + '%');
     const data = await q(qy); const L = $('#pl'); if (!L) return; L.className = '';
     L.innerHTML = data.length ? '<div class="mp-list">' + data.map(p => '<a class="mp-row mp-link" href="' + (p.kimper_id ? '#/mp/' + p.kimper_id : '#/pelanggaran') + '"><span class="mp-main"><b>' + esc(p.karyawan?.nama) + '</b><small>' + esc(p.pelanggaran_jenis?.nama) + '</small><small class="muted">' + esc(p.nomor) + ' · ' + esc(p.kimper?.nomor || '') + ' · ' + esc(p.perusahaan?.nama || '') + '</small></span>' +
-      '<span class="mp-side"><small>' + tgl(p.tgl) + ' ' + jam(p.tgl) + '</small>' + (p.lokasi ? '<small>' + esc(p.lokasi) + '</small>' : '') + (p.unit_no ? '<small>' + esc(p.unit_no) + '</small>' : '') + '</span></a>').join('') + '</div>'
+      '<span class="mp-side"><small>' + tgl(p.tgl) + ' ' + jam(p.tgl) + '</small>' + (p.lokasi ? '<small>' + esc(p.lokasi) + '</small>' : '') + (p.unit_no ? '<small>' + esc(p.unit_no) + '</small>' : '') + (window.Sampah ? Sampah.btn('pelanggaran', p.id, p.nomor) : '') + '</span></a>').join('') + '</div>'
       : '<div class="empty">Belum ada pelanggaran tercatat.</div>';
   }
 
