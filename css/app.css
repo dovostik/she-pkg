@@ -499,7 +499,7 @@ body.sk-kunci { overflow: hidden; }
 .kom-stiker * { color: #000; }
 .ks-kiri { background: #000; border-radius: 1mm; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 1.2mm .8mm; text-align: center; }
 .ks-kiri, .ks-kiri * { color: #fff !important; }
-.ks-logo { background: #fff; border-radius: .8mm; padding: .6mm .9mm; display: block; } .ks-logo img { height: 6.5mm; display: block; filter: grayscale(1) brightness(0); }
+.ks-logo { background: #fff; border-radius: .8mm; padding: .8mm .8mm; display: flex; align-items: center; justify-content: center; width: 100%; box-sizing: border-box; min-height: 7mm; } .ks-logo img { max-width: 100%; max-height: 5.5mm; display: block; image-rendering: pixelated; }
 .ks-judul { font-weight: 900; line-height: 1; } .ks-judul b { display: block; font-size: 15pt; letter-spacing: .5px; } .ks-judul span { display: block; font-size: 7.4pt; font-weight: 900; letter-spacing: 0; margin-top: .6mm; }
 .ks-kiri small { font-size: 5.6pt; font-weight: 700; letter-spacing: .3px; }
 .ks-data { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .6mm 1.6mm; align-content: center; min-width: 0; }
@@ -528,3 +528,9 @@ body.sk-kunci { overflow: hidden; }
 .badge.sb-hapus { background: #fde8e8; color: #8b1a1a; } .badge.sb-batal { background: #fff3c4; color: #6b4e00; }
 .sampah-btn { padding: .15rem .4rem; min-height: 0; line-height: 1.1; }
 @media (max-width: 640px) { .sampah-it { flex-direction: column; } }
+
+.kom-own { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .5rem; margin-bottom: .8rem; }
+.kom-own-op { display: flex; align-items: center; gap: .6rem; border: 1.5px solid var(--line, #d0d5dd); border-radius: 10px; padding: .6rem .8rem; cursor: pointer; background: #fff; }
+.kom-own-op img { height: 26px; max-width: 120px; object-fit: contain; } .kom-own-op span { font-weight: 700; }
+.kom-own-op:has(input:checked) { border-color: #034896; background: #eef4fc; box-shadow: 0 0 0 2px #034896 inset; }
+.kom-ubahown { margin-top: .6rem; display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; } .kom-ubahown select { width: auto; min-height: 34px; }
