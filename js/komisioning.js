@@ -257,7 +257,7 @@
   }
 
   /* ================= stiker lolos + QR ================= */
-  const LOGO_HM = '<svg class="ks-hm" viewBox="0 0 300 44" role="img" aria-label="PT Hamparan Mulya"><g fill="#000"><rect x="0" y="0" width="8.6" height="42.5" rx="4.3"/><circle cx="14" cy="21.25" r="4.3"/><rect x="19.4" y="0" width="9.2" height="42.5" rx="4.6"/><rect x="30.2" y="0" width="10" height="42.5" rx="5"/><rect x="40.2" y="8.6" width="10" height="26.5" rx="5"/><rect x="50.8" y="0" width="9.6" height="42.5" rx="4.8"/></g><text x="68" y="34" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="27" textLength="230" lengthAdjust="spacingAndGlyphs" fill="#000">PT Hamparan Mulya</text></svg>';
+  const LOGO_HM = '<svg class="ks-hm" viewBox="0 0 300 44" role="img" aria-label="PT Hamparan Mulya"><g fill="#000"><rect x="0" y="0" width="8.6" height="42.5" rx="4.3"/><circle cx="14" cy="21.25" r="4.3"/><rect x="19.4" y="0" width="9.2" height="42.5" rx="4.6"/><rect x="31" y="0" width="9" height="42.5" rx="4.5"/><rect x="42" y="8.6" width="7.6" height="26.5" rx="3.8"/><rect x="51.6" y="0" width="9" height="42.5" rx="4.5"/></g><text x="68" y="34" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="27" textLength="230" lengthAdjust="spacingAndGlyphs" fill="#000">PT Hamparan Mulya</text></svg>';
   const logoOwner = kd => kd === 'HK' ? '<img class="ks-hk" src="img/hk-bw.png" alt="PT Hamparan Karunia">' : LOGO_HM;
   const tglS = s => { if (!s) return '-'; const d = new Date(new Date(s).toLocaleString('en-US', { timeZone: 'Asia/Jakarta' })); return d.getDate() + ' ' + BLN[d.getMonth()].slice(0, 3) + ' ' + d.getFullYear(); };
   function stikerHTML(k, fm) {

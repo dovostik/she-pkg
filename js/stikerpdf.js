@@ -12,7 +12,7 @@
   function logoHM(pdf, x, y, h) {
     const k = h / 44, rr = (rx, ry, w, hh, r) => pdf.roundedRect(x + rx * k, y + ry * k, w * k, hh * k, r * k, r * k, 'F');
     pdf.setFillColor(0, 0, 0);
-    rr(0, 0, 8.6, 42.5, 4.3); pdf.circle(x + 14 * k, y + 21.25 * k, 4.3 * k, 'F'); rr(19.4, 0, 9.2, 42.5, 4.6); rr(30.2, 0, 10, 42.5, 5); rr(40.2, 8.6, 10, 26.5, 5); rr(50.8, 0, 9.6, 42.5, 4.8);
+    rr(0, 0, 8.6, 42.5, 4.3); pdf.circle(x + 14 * k, y + 21.25 * k, 4.3 * k, 'F'); rr(19.4, 0, 9.2, 42.5, 4.6); rr(31, 0, 9, 42.5, 4.5); rr(42, 8.6, 7.6, 26.5, 3.8); rr(51.6, 0, 9, 42.5, 4.5);
     pdf.setFont('helvetica', 'bold'); const t = 'PT Hamparan Mulya', lebar = 230 * k; let pt = 12; pdf.setFontSize(pt);
     pt = pt * lebar / pdf.getTextWidth(t); pdf.setFontSize(pt); pdf.setTextColor(0, 0, 0); pdf.text(t, x + 68 * k, y + 34 * k);
     return 300 * k;
