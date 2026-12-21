@@ -22,6 +22,30 @@
   const ambilJob = async id => (await A().q(A().sb.from('insp_job').select('*').eq('id', id)))[0];
   const ambilItem = jobId => semua(() => A().sb.from('v_insp_item').select('*').eq('job_id', jobId).order('urut').order('id'));
 
+  /* ---------- saran isian (dari database & isian sebelumnya) ---------- */
+  function saran(input, daftar, dipilih) {
+    const box = document.createElement('div'); box.className = 'suggest saran'; input.closest('label').after(box);
+    const tampil = () => {
+      const v = input.value.trim().toLowerCase(), kata = v.split(/\s+/).filter(Boolean);
+      const cocok = daftar().filter(x => x.toLowerCase() !== v && kata.every(k => x.toLowerCase().includes(k))).slice(0, 6);
+      box.innerHTML = cocok.map(x => '<button type="button">' + esc(x) + '</button>').join('');
+      $$('button', box).forEach((b, i) => {
+        b.onpointerdown = e => e.preventDefault(); // kolom isian tidak kehilangan fokus sebelum klik
+        b.onclick = () => { input.value = cocok[i]; box.innerHTML = ''; if (dipilih) dipilih(cocok[i]); };
+      });
+    };
+    input.addEventListener('focus', tampil); input.addEventListener('input', tampil);
+    input.addEventListener('blur', () => { box.innerHTML = ''; });
+  }
+  // unik, yang paling sering dipakai di depan
+  const sering = arr => { const m = new Map(); arr.filter(Boolean).forEach(x => { const k = x.trim().toLowerCase(), o = m.get(k) || { x: x.trim(), n: 0 }; o.n++; m.set(k, o); }); return [...m.values()].sort((a, b) => b.n - a.n).map(o => o.x); };
+  async function riwayat() { // semua temuan yang pernah dicatat, terbaru dulu
+    const r = await semua(() => A().sb.from('v_insp_item').select('id,lokasi,perusahaan_id,departemen,deskripsi,rekomendasi,tindakan,pic_area_id,created_at').order('created_at', { ascending: false }).order('id'));
+    return [...new Map(r.map(x => [x.id, x])).values()];
+  }
+  const daftarDept = () => A().q(A().sb.from('departemen').select('nama,perusahaan_id').eq('aktif', true).order('nama'));
+  const namaPer = id => (A().state.perusahaan || []).find(p => p.id === id)?.nama || '';
+
   /* ---------- foto ---------- */
   function fotoBox(box, label) {
     const foto = [];
@@ -128,14 +152,13 @@
 
   /* ---------- catat temuan (berulang, lokasi diingat) ---------- */
   async function viewForm(v, jobId) {
-    const [j, areas, items] = await Promise.all([ambilJob(jobId), daftarArea(), ambilItem(jobId)]);
+    const [j, areas, items, lama, depts] = await Promise.all([ambilJob(jobId), daftarArea(), ambilItem(jobId), riwayat(), daftarDept()]);
     if (!j || !A().isShe() || j.status !== 'berjalan') { v.innerHTML = '<div class="empty">Temuan hanya bisa dicatat tim SHE pada job yang sedang berjalan.</div>'; return; }
     let clientId = uuid(), jumlah = items.length;
-    const per = id => (A().state.perusahaan || []).find(p => p.id === id)?.nama || '';
     v.innerHTML = '<div class="page-head"><div><a href="#/inspeksi/' + jobId + '" class="back">‹ ' + esc(j.judul) + '</a><h1>Catat temuan</h1><div class="muted" id="hitung"></div></div></div>' +
-      '<form class="form" id="ft"><fieldset><legend>Area yang sedang diperiksa</legend><label class="lbl">Lokasi<input name="lokasi" required list="dllok" value="' + esc(ingat.get('insp_lokasi_' + jobId)) + '" placeholder="mis. Workshop PT ABA"></label>' +
-      '<datalist id="dllok">' + [...new Set([...items.map(t => t.lokasi), ...areas.map(a => a.nama)])].map(x => '<option>' + esc(x) + '</option>').join('') + '</datalist>' +
-      '<label class="lbl">Perusahaan / Departemen<input name="departemen" value="' + esc(ingat.get('insp_dept_' + jobId)) + '" placeholder="mis. Plant PT ABA"></label></fieldset>' +
+      '<form class="form" id="ft" autocomplete="off"><fieldset><legend>Area yang sedang diperiksa</legend><label class="lbl">Lokasi<input name="lokasi" required value="' + esc(ingat.get('insp_lokasi_' + jobId)) + '" placeholder="mis. ABA Workshop"></label>' +
+      '<label class="lbl">Perusahaan<select name="perusahaan" required><option value="">— pilih —</option>' + (A().state.perusahaan || []).map(p => '<option value="' + p.id + '">' + esc(p.nama) + '</option>').join('') + '</select></label>' +
+      '<label class="lbl">Departemen<input name="departemen" value="' + esc(ingat.get('insp_dept_' + jobId)) + '" placeholder="ketuk untuk memilih"></label></fieldset>' +
       '<fieldset><legend>Temuan</legend><label class="lbl">Deskripsi temuan<textarea name="deskripsi" rows="3" required minlength="5"></textarea></label>' +
       '<label class="lbl">Rencana / rekomendasi perbaikan<textarea name="rekomendasi" rows="2" required minlength="5"></textarea></label>' +
       '<label class="lbl">PIC<select name="pic" required><option value="">— pilih —</option>' + areas.map(a => '<option value="' + a.id + '">' + esc(a.nama) + '</option>').join('') + '</select></label>' +
@@ -143,21 +166,44 @@
       '<fieldset><legend>Foto temuan (maks 4)</legend><div id="fb"></div></fieldset>' +
       '<div class="actions"><button class="btn primary" id="simpan">Simpan & catat temuan berikutnya</button><button type="button" class="btn" id="areaok">✓ Area ini selesai diperiksa</button></div></form>';
     const f = $('#ft');
+    f.perusahaan.value = ingat.get('insp_per_' + jobId);
+    const perId = () => +f.perusahaan.value || null;
+    const isiPer = id => { if (id && !f.perusahaan.value && (A().state.perusahaan || []).some(p => p.id === id)) f.perusahaan.value = String(id); };
+    const isiPic = id => { if (id && !f.pic.value && areas.some(a => a.id === id)) { f.pic.value = String(id); isiPer(areas.find(a => a.id === id).perusahaan_id); } };
+    // lokasi yang pernah diisi / nama area → perusahaan, departemen & PIC ikut terisi (hanya yang masih kosong)
+    const isiDariLokasi = () => {
+      const l = f.lokasi.value.trim().toLowerCase(); if (!l) return;
+      const t = lama.find(x => x.lokasi.toLowerCase() === l), a = areas.find(x => x.nama.toLowerCase() === l);
+      if (t) { isiPer(t.perusahaan_id); if (!f.departemen.value && t.departemen) f.departemen.value = t.departemen; isiPic(t.pic_area_id); }
+      if (a) { isiPer(a.perusahaan_id); isiPic(a.id); }
+    };
+    saran(f.lokasi, () => sering([...lama.map(t => t.lokasi), ...areas.map(a => a.nama)]), isiDariLokasi);
+    f.lokasi.onchange = isiDariLokasi;
+    saran(f.departemen, () => { const p = perId(); return [...new Set([...sering(lama.filter(t => !p || t.perusahaan_id === p).map(t => t.departemen)), ...depts.filter(d => !p || d.perusahaan_id === p).map(d => d.nama)])]; });
+    f.perusahaan.onchange = () => { f.departemen.value = ''; };
+    saran(f.deskripsi, () => sering(lama.map(t => t.deskripsi)), v => {
+      const t = lama.find(x => x.deskripsi.trim() === v); if (!t) return;
+      if (!f.rekomendasi.value) f.rekomendasi.value = t.rekomendasi;
+      isiPic(t.pic_area_id);
+    });
+    saran(f.rekomendasi, () => sering(lama.map(t => t.rekomendasi)));
     const fb = fotoBox($('#fb'), () => 'INSPEKSI · ' + (f.lokasi.value.trim() || 'lokasi belum diisi'));
     const hitung = () => { $('#hitung').textContent = jumlah + ' temuan di job ini'; };
     hitung();
     f.cont.onchange = () => { f.due.disabled = f.cont.checked; f.due.required = !f.cont.checked; };
-    f.pic.onchange = () => { const a = areas.find(x => String(x.id) === f.pic.value); if (a && !f.departemen.value) f.departemen.value = per(a.perusahaan_id); };
+    f.pic.onchange = () => { const a = areas.find(x => String(x.id) === f.pic.value); if (a) isiPer(a.perusahaan_id); };
+    isiDariLokasi();
     f.onsubmit = e => {
       e.preventDefault();
       if (!fb.foto.length) return A().toast('Ambil minimal 1 foto temuan', 'err');
       const b = $('#simpan');
       aksi(b, async () => {
         const foto = await unggah('temuan/' + clientId, fb.foto);
-        await A().q(A().sb.rpc('insp_tambah_temuan', { p: { client_id: clientId, job_id: jobId, lokasi: f.lokasi.value.trim(), departemen: f.departemen.value.trim(), deskripsi: f.deskripsi.value.trim(),
+        await A().q(A().sb.rpc('insp_tambah_temuan', { p: { client_id: clientId, job_id: jobId, lokasi: f.lokasi.value.trim(), perusahaan_id: perId(), departemen: f.departemen.value.trim(), deskripsi: f.deskripsi.value.trim(),
           rekomendasi: f.rekomendasi.value.trim(), pic_area_id: +f.pic.value, due_date: f.cont.checked ? null : f.due.value, foto } }));
-        ingat.set('insp_lokasi_' + jobId, f.lokasi.value.trim()); ingat.set('insp_dept_' + jobId, f.departemen.value.trim());
-        jumlah++; hitung(); clientId = uuid(); fb.kosongkan(); f.deskripsi.value = ''; f.rekomendasi.value = '';
+        ingat.set('insp_lokasi_' + jobId, f.lokasi.value.trim()); ingat.set('insp_dept_' + jobId, f.departemen.value.trim()); ingat.set('insp_per_' + jobId, f.perusahaan.value);
+        lama.unshift({ id: clientId, lokasi: f.lokasi.value.trim(), perusahaan_id: perId(), departemen: f.departemen.value.trim(), deskripsi: f.deskripsi.value.trim(), rekomendasi: f.rekomendasi.value.trim(), pic_area_id: +f.pic.value });
+        jumlah++; hitung(); clientId = uuid(); fb.kosongkan(); f.deskripsi.value = ''; f.rekomendasi.value = ''; f.pic.value = ''; isiDariLokasi();
         A().busy(b, false); A().toast('Temuan no. ' + jumlah + ' tersimpan'); window.scrollTo(0, 0);
       });
     };
@@ -167,8 +213,8 @@
       if ((f.deskripsi.value.trim() || fb.foto.length) && !confirm('Ada isian yang belum disimpan. Tetap pindah area?')) return;
       aksi(b, async () => {
         await A().q(A().sb.rpc('insp_lokasi', { p_job: jobId, p_lokasi: l, p_selesai: true }));
-        ingat.set('insp_lokasi_' + jobId, ''); ingat.set('insp_dept_' + jobId, '');
-        f.reset(); f.lokasi.value = ''; f.departemen.value = ''; f.due.disabled = false; f.due.required = true; fb.kosongkan(); clientId = uuid();
+        ingat.set('insp_lokasi_' + jobId, ''); ingat.set('insp_dept_' + jobId, ''); ingat.set('insp_per_' + jobId, '');
+        f.reset(); f.lokasi.value = ''; f.perusahaan.value = ''; f.departemen.value = ''; f.due.disabled = false; f.due.required = true; fb.kosongkan(); clientId = uuid();
         A().busy(b, false); A().toast('Area "' + l + '" selesai. Lanjut ke area berikutnya'); window.scrollTo(0, 0);
       });
     };
@@ -186,7 +232,7 @@
       (t.bawaan ? '<span class="badge bawaan">Bawaan ' + namaBulan(t.periode_asal) + '</span> ' : '') + stBadge(t) + '</div></div>' +
       (open && t.catatan_buka ? '<div class="note warn"><b>Perbaikan sebelumnya belum sesuai:</b> ' + esc(t.catatan_buka) + '</div>' : '') +
       '<div class="detail-grid"><section><div class="box"><h3>Foto temuan</h3>' + fotoHTML(t.foto) + '<p>' + esc(t.deskripsi) + '</p><dl><dt>Rekomendasi</dt><dd>' + esc(t.rekomendasi) + '</dd>' +
-      (t.departemen ? '<dt>Departemen</dt><dd>' + esc(t.departemen) + '</dd>' : '') + '<dt>Dicatat</dt><dd>' + A().tgl(t.created_at) + '</dd></dl></div>' +
+      (t.perusahaan_id ? '<dt>Perusahaan</dt><dd>' + esc(namaPer(t.perusahaan_id)) + '</dd>' : '') + (t.departemen ? '<dt>Departemen</dt><dd>' + esc(t.departemen) + '</dd>' : '') + '<dt>Dicatat</dt><dd>' + A().tgl(t.created_at) + '</dd></dl></div>' +
       (!open ? '<div class="box"><h3>Foto perbaikan</h3>' + fotoHTML(t.foto_perbaikan) + '<p>' + esc(t.tindakan) + '</p><small class="muted">' + esc(t.perbaikan_oleh || '') + ' · ' + A().tgl(t.close_at) + '</small>' +
         (she ? '<div class="actions"><button class="btn danger" id="buka">Belum sesuai, buka lagi</button></div>' : '') + '</div>' : '') + '</section><section>' +
       (boleh ? '<form class="box form" id="fp"><h3>Kirim hasil perbaikan</h3><div id="fb"></div><label class="lbl">Tindakan perbaikan yang dilakukan<textarea name="tindakan" rows="3" required minlength="5"></textarea></label><button class="btn primary">Kirim, nyatakan selesai</button></form>' : '') +
@@ -197,6 +243,7 @@
     const fp = $('#fp');
     if (fp) {
       const fb = fotoBox($('#fb'), () => 'PERBAIKAN · ' + t.lokasi);
+      riwayat().then(r => saran(fp.tindakan, () => sering(r.map(x => x.tindakan))));
       fp.onsubmit = e => {
         e.preventDefault();
         if (!fb.foto.length) return A().toast('Ambil foto hasil perbaikan', 'err');
@@ -207,6 +254,7 @@
     if ($('#buka')) $('#buka').onclick = e => { const c = prompt('Apa yang belum sesuai? (dikirim ke PIC)'); if (c) rpc(e.target, 'insp_buka_lagi', { p_id: id, p_alasan: c }, 'Temuan dibuka lagi'); };
     const fu = $('#fu');
     if (fu) {
+      riwayat().then(r => { saran(fu.deskripsi, () => sering(r.map(x => x.deskripsi))); saran(fu.rekomendasi, () => sering(r.map(x => x.rekomendasi))); });
       daftarArea().then(as => { fu.pic.innerHTML = as.map(a => '<option value="' + a.id + '"' + (a.id === t.pic_area_id ? ' selected' : '') + '>' + esc(a.nama) + '</option>').join(''); });
       fu.onsubmit = e => { e.preventDefault(); if (!fu.pic.value) return; rpc($('button', fu), 'insp_ubah_temuan', { p_id: id, p: { deskripsi: fu.deskripsi.value, rekomendasi: fu.rekomendasi.value, pic_area_id: +fu.pic.value, due_date: fu.due.value } }, 'Perubahan disimpan'); };
       $('#hapus').onclick = e => { const b = e.target; if (confirm('Hapus temuan salah input ini?')) aksi(b, async () => { await A().q(A().sb.rpc('insp_hapus_temuan', { p_id: id })); location.hash = '#/inspeksi/' + jobId; }); };
@@ -231,7 +279,7 @@
       [5.7, 45, 40, 34, 30, 34, 16, 15, 11].forEach((w, i) => ws.getColumn(i + 1).width = w);
       const isi = (rentang, teks, font, align) => { ws.mergeCells(rentang); const c = ws.getCell(rentang.split(':')[0]); c.value = teks; c.font = font; c.alignment = Object.assign({ vertical: 'middle', wrapText: true }, align); };
       isi('A1:I1', 'SAFETY PATROL\nPICA ( Problem Identification & Corrective Action)', { size: 20, bold: true }, { horizontal: 'center' }); ws.getRow(1).height = 62;
-      const dept = [...new Set(list.map(t => t.departemen).filter(Boolean))].join(', ');
+      const dept = [...new Set(list.map(t => [namaPer(t.perusahaan_id), t.departemen].filter(Boolean).join(' / ')).filter(Boolean))].join(', ');
       const tglPertama = list.filter(t => !t.bawaan).map(t => t.created_at).sort()[0];
       isi('A2:B2', 'Hari/Tgl', { size: 14, bold: true }); isi('C2:C2', ': ' + (tglPertama ? A().tgl(tglPertama) : namaBulan(j.periode)), { size: 14, bold: true });
       isi('D2:D2', 'Lokasi', { size: 14, bold: true }); isi('E2:I2', ': ' + lok, { size: 14, bold: true });

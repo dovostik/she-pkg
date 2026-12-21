@@ -560,6 +560,8 @@ body.sk-kunci { overflow: hidden; }
 .dash-arsip { background: #fff7e6; border: 1px solid #f5d38a; color: #6b4e00; border-radius: 10px; padding: .55rem .8rem; margin: .2rem 0 .7rem; font-size: .92rem; }
 
 /* Inspeksi bulanan */
+.suggest.saran:not(:empty) { margin: -.3rem 0 .6rem; }
+.suggest.saran button { display: block; width: 100%; text-align: left; white-space: normal; }
 .badge.bawaan { background: #ffe8c2; color: #7a4a00; align-self: flex-start; border: 1px solid #e0a94a; }
 .mp-main .bar { display: block; margin-top: .3rem; }
 .lbl.cek, label.cek { display: flex; align-items: center; gap: .5rem; } label.cek input { width: 20px; min-height: 20px; }
