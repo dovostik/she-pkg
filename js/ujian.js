@@ -17,19 +17,80 @@
   }
   const pesan = (t, kind) => kerangka('<div class="note ' + (kind || 'err') + '">' + t + '</div><div class="actions"><a class="btn primary" href="./?ujian=1">Scan QR lagi</a><a class="btn ghost" href="./">Ke halaman masuk</a></div>');
 
+  /* ---------- unduh QR ujian: 1 orang 1 JPG dengan nama di bawah QR, dikumpulkan dalam ZIP ---------- */
+  function gambarQr(p) {
+    const qr = qrcode(0, 'M'); qr.addData(urlUjian(p.ujian_token)); qr.make();
+    const n = qr.getModuleCount(), L = 900, c = document.createElement('canvas'), g = c.getContext('2d');
+    const bungkus = (teks, font) => { g.font = font; const baris = ['']; String(teks).split(/\s+/).forEach(k => { const i = baris.length - 1, coba = baris[i] ? baris[i] + ' ' + k : k; if (baris[i] && g.measureText(coba).width > L - 80) baris.push(k); else baris[i] = coba; }); return baris.map(t => ({ t, font })); };
+    const teks = [...bungkus(p.karyawan?.nama || '-', 'bold 54px Arial, sans-serif'),
+      ...bungkus([p.karyawan?.nik && 'NIK ' + p.karyawan.nik, p.karyawan?.perusahaan?.nama].filter(Boolean).join(' · '), '32px Arial, sans-serif'),
+      ...bungkus(p.nomor, '30px Arial, sans-serif'),
+      ...bungkus('QR pribadi, jangan diteruskan. Buka ' + location.host + ' → Ujian teori → scan, atau pilih gambar ini dari galeri.', '26px Arial, sans-serif')];
+    c.width = L; c.height = 900 + teks.length * 66 + 20;
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#000'; g.textAlign = 'center';
+    g.font = 'bold 36px Arial, sans-serif'; g.fillText('UJIAN TEORI MINE PERMIT', L / 2, 62);
+    const sel = Math.floor(760 / n), mulai = Math.round((L - sel * n) / 2);
+    for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (qr.isDark(r, k)) g.fillRect(mulai + k * sel, 110 + r * sel, sel, sel);
+    teks.forEach((x, i) => { g.font = x.font; g.fillText(x.t, L / 2, 940 + i * 66, L - 60); });
+    return new Promise((ok, gagal) => c.toBlob(b => b ? ok(b) : gagal(new Error('Gagal membuat gambar QR')), 'image/jpeg', .92));
+  }
+  // ZIP tanpa kompresi (JPG sudah padat), nama file UTF-8
+  const CRC = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
+  function buatZip(files) {
+    const enc = new TextEncoder(), isi = [], pusat = [], d = new Date();
+    const jam = (d.getHours() << 11) | (d.getMinutes() << 5), tg = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+    const rekam = bagian => { const out = new Uint8Array(bagian.reduce((s, [u]) => s + u, 0)), v = new DataView(out.buffer); let o = 0; bagian.forEach(([u, x]) => { u === 2 ? v.setUint16(o, x, true) : v.setUint32(o, x, true); o += u; }); return out; };
+    let pos = 0, besarPusat = 0;
+    for (const f of files) {
+      const nama = enc.encode(f.nama); let crc = -1; for (const b of f.data) crc = CRC[(crc ^ b) & 255] ^ (crc >>> 8); crc = (crc ^ -1) >>> 0;
+      const umum = [[2, 20], [2, 0x800], [2, 0], [2, jam], [2, tg], [4, crc], [4, f.data.length], [4, f.data.length], [2, nama.length], [2, 0]];
+      const lokal = rekam([[4, 0x04034b50], ...umum]), c = rekam([[4, 0x02014b50], [2, 20], ...umum, [2, 0], [2, 0], [2, 0], [4, 0], [4, pos]]);
+      isi.push(lokal, nama, f.data); pusat.push(c, nama); pos += lokal.length + nama.length + f.data.length; besarPusat += c.length + nama.length;
+    }
+    const akhir = rekam([[4, 0x06054b50], [2, 0], [2, 0], [2, files.length], [2, files.length], [4, besarPusat], [4, pos], [2, 0]]);
+    return new Blob([...isi, ...pusat, akhir], { type: 'application/zip' });
+  }
+  async function unduhQr(list) {
+    const files = [], dipakai = new Set();
+    for (const p of list) {
+      const dasar = String(p.karyawan?.nama || 'peserta').replace(/[\\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) + ' - ' + String(p.nomor).replace(/[\\/:*?"<>|]/g, '-');
+      let nama = dasar, i = 2; while (dipakai.has(nama.toLowerCase())) nama = dasar + ' ' + i++; dipakai.add(nama.toLowerCase());
+      files.push({ nama: nama + '.jpg', data: new Uint8Array(await (await gambarQr(p)).arrayBuffer()) });
+    }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(buatZip(files));
+    a.download = 'QR Ujian Mine Permit ' + new Date().toLocaleDateString('en-CA') + ' (' + files.length + ' orang).zip';
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+  }
+
+  const muatJsQR = () => jsqr || (jsqr = new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js'; s.onload = res; s.onerror = () => { jsqr = null; s.remove(); rej(new Error('Gagal memuat pembaca QR')); }; document.head.appendChild(s); }));
+  // QR yang diterima lewat WhatsApp dibaca dari galeri (HP tidak bisa men-scan layarnya sendiri)
+  async function bacaGambar(file) {
+    try {
+      await muatJsQR();
+      const bmp = await createImageBitmap(file), s = Math.min(1, 1200 / Math.max(bmp.width, bmp.height));
+      const c = document.createElement('canvas'); c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
+      const g = c.getContext('2d'); g.drawImage(bmp, 0, 0, c.width, c.height);
+      const tk = tokenDari(jsQR(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height)?.data);
+      if (!tk) return A().toast('QR ujian tidak terbaca di gambar ini', 'err');
+      hentiKamera(); history.replaceState(null, '', '?ujian=' + tk); return infoPeserta(tk);
+    } catch (e) { A().toast(A().errMsg(e), 'err'); }
+  }
+
   /* ---------- masuk dari halaman login ---------- */
   async function viewPublik(param) {
     const token = tokenDari(param);
     if (token) return infoPeserta(token);
     kerangka('<p>Arahkan kamera ke <b>QR ujian</b> yang ditunjukkan petugas SHE / PIC (ada di halaman permohonan Mine Permit).</p>' +
       '<div class="scan-wrap"><video playsinline muted></video><div class="scan-frame"></div><div class="scan-msg">Menyalakan kamera…</div></div>' +
-      '<div class="actions"><a class="btn ghost" href="./">Batal</a></div>');
+      '<div class="actions"><label class="btn primary">🖼 Pilih gambar QR dari galeri<input type="file" accept="image/*" id="qrfile" hidden></label><a class="btn ghost" href="./">Batal</a></div>');
+    $('#qrfile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) bacaGambar(f); };
     try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false }); }
     catch (e) { $('.scan-msg').textContent = 'Kamera tidak bisa dibuka (' + (e.name || e) + '). Izinkan kamera untuk halaman ini.'; return; }
     const v = $('video'); v.srcObject = stream; try { await v.play(); } catch (e) { }
     $('.scan-msg').textContent = 'Arahkan ke QR ujian';
     let det = null; if ('BarcodeDetector' in window) { try { det = new BarcodeDetector({ formats: ['qr_code'] }); } catch (e) { } }
-    if (!det) { jsqr = jsqr || new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js'; s.onload = res; s.onerror = rej; document.head.appendChild(s); }); await jsqr; }
+    if (!det) await muatJsQR();
+    if (!v.isConnected) return hentiKamera();
     const c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true }); let sibuk = false, akhir = 0;
     const tick = async t => {
       loopId = requestAnimationFrame(tick); if (sibuk || t - akhir < 150 || v.readyState < 2) return; akhir = t; sibuk = true;
@@ -135,7 +196,7 @@
       let svg = ''; try { const qr = qrcode(0, 'M'); qr.addData(urlUjian(p.ujian_token)); qr.make(); svg = qr.createSvgTag({ cellSize: 5, margin: 2, scalable: true }); } catch (e) { }
       html += (siap ? '' : '<div class="note warn">Ujian belum bisa dimulai — kunci jawaban belum dikonfirmasi SHE (menu <b>Pengajuan → Bank soal ujian</b>).</div>') +
         '<div class="ujian-qr"><div class="qrbox">' + svg + '</div><div class="small"><b>Cara ujian:</b><ol><li>Peserta membuka web SHE PKG di HP-nya.</li><li>Di halaman masuk, tekan <b>📝 Ujian teori Mine Permit</b>.</li><li>Scan QR ini, cek nama, lalu mulai (' + (A().state.setting.ujian_durasi_menit || 30) + ' menit).</li></ol>' +
-        '<p class="muted">QR khusus permohonan ini — jangan dibagikan. Bisa juga dibuka dengan kamera HP biasa.</p></div></div>';
+        '<p class="muted">QR khusus orang ini — kirim hanya ke yang bersangkutan. Bisa juga dibuka dengan kamera HP biasa.</p></div></div>';
     }
     html += sesi.length ? '<table class="tbl"><thead><tr><th>Ke</th><th>Waktu</th><th>Benar</th><th>Nilai</th></tr></thead><tbody>' + sesi.map(s => '<tr><td>' + s.percobaan + '</td><td><small>' + A().tgl(s.mulai_at) + ' ' + A().jam(s.mulai_at) + '</small></td>' +
       '<td>' + (s.benar_pg != null ? s.benar_pg + '/' + s.jumlah_pg + ' benar' : '—') + '</td><td>' + (s.status === 'berjalan' ? '<span class="badge">sedang ujian</span>' : s.status === 'menunggu_nilai_rambu' ? '<span class="badge hz-baru">menunggu nilai rambu</span>' :
@@ -180,5 +241,5 @@
       try { await q(sb.rpc('ujian_atur_siap', { p_siap: !siap, p_bank: bank })); A().state.setting[kSiap] = !siap; A().toast(siap ? 'Ujian ditutup' : 'Ujian dibuka'); A().route(); } catch (er) { A().toast(A().errMsg(er), 'err'); } };
   }
 
-  window.Ujian = { viewPublik, kotakPermohonan, viewBank, urlUjian };
+  window.Ujian = { viewPublik, kotakPermohonan, viewBank, urlUjian, unduhQr };
 })();

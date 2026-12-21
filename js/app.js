@@ -627,15 +627,31 @@
   async function viewPengajuanList(v, params) {
     const st = params.get('st') || 'proses';
     v.innerHTML = '<div class="page-head"><h1>Pengajuan Mine Permit</h1><div class="actions">' + (isShe() ? '<a class="btn" href="#/ujian">Bank soal ujian</a>' : '') + (canAjukan() ? '<a class="btn primary" href="#/pengajuan/baru">+ Pengajuan baru</a>' : '') + '</div></div>' +
-      '<div class="tabs">' + [['proses', 'Dalam proses'], ['menunggu_approval', 'Menunggu persetujuan'], ['disetujui', 'Disetujui'], ['ditolak', 'Ditolak'], ['semua', 'Semua']].map(([k, t]) => '<a href="#/pengajuan?st=' + k + '"' + (k === st ? ' class="on"' : '') + '>' + t + '</a>').join('') + '</div><div id="plist" class="loading">Memuat…</div>';
-    let qy = sb.from('kimper_pengajuan').select('id,nomor,jenis,kategori,owner,status,akses_kartu,created_at,updated_at,karyawan:karyawan_id(nama,nik,perusahaan:perusahaan_id(nama))').order('updated_at', { ascending: false }).limit(100);
+      '<div class="tabs">' + [['proses', 'Dalam proses'], ['uji', 'Ujian (QR)'], ['menunggu_approval', 'Menunggu persetujuan'], ['disetujui', 'Disetujui'], ['ditolak', 'Ditolak'], ['semua', 'Semua']].map(([k, t]) => '<a href="#/pengajuan?st=' + k + '"' + (k === st ? ' class="on"' : '') + '>' + t + '</a>').join('') + '</div><div class="printbar no-print" id="qrbar"></div><div id="plist" class="loading">Memuat…</div>';
+    let qy = sb.from('kimper_pengajuan').select('id,ujian_token,nomor,jenis,kategori,owner,status,akses_kartu,created_at,updated_at,karyawan:karyawan_id(nama,nik,perusahaan:perusahaan_id(nama))').order('updated_at', { ascending: false }).limit(st === 'uji' || st === 'proses' ? 1000 : 100);
     if (st === 'proses') qy = qy.in('status', ['draft', 'diajukan', 'verifikasi_dok', 'uji']);
     else if (st !== 'semua') qy = qy.eq('status', st);
     const data = await q(qy); const L = $('#plist'); if (!L) return; L.className = '';
-    L.innerHTML = data.length ? '<div class="mp-list">' + data.map(p => '<a class="mp-row mp-link" href="#/pengajuan/' + p.id + '"><span class="mp-main"><b>' + esc(p.karyawan?.nama) + '</b><small>' + esc(p.nomor) + ' · ' + (p.owner && p.owner !== 'HM' ? '<b>' + esc(ownerNm(p.owner)) + '</b> · ' : '') + (p.kategori === 'non_kimper' ? 'Non-KIMPER · ' : '') + JENIS_P[p.jenis] + ' · ' + esc(p.karyawan?.perusahaan?.nama) + '</small></span>' +
-      '<span class="mp-side"><span class="badge pst-' + p.status + '">' + PST[p.status] + '</span>' + (p.akses_kartu === 'RESTRICTED' ? '<span class="badge restr">RESTRICTED</span>' : '') + '<small>' + tgl(p.updated_at) + '</small></span></a>').join('') + '</div>'
+    L.innerHTML = data.length ? '<div class="mp-list">' + data.map(p => '<div class="mp-row">' + (bisaQr(p) ? '<input type="checkbox" class="pick" data-qr="' + p.id + '" aria-label="Pilih QR ujian ' + esc(p.karyawan?.nama) + '">' : '') + '<a class="mp-link" href="#/pengajuan/' + p.id + '"><span class="mp-main"><b>' + esc(p.karyawan?.nama) + '</b><small>' + esc(p.nomor) + ' · ' + (p.owner && p.owner !== 'HM' ? '<b>' + esc(ownerNm(p.owner)) + '</b> · ' : '') + (p.kategori === 'non_kimper' ? 'Non-KIMPER · ' : '') + JENIS_P[p.jenis] + ' · ' + esc(p.karyawan?.perusahaan?.nama) + '</small></span>' +
+      '<span class="mp-side"><span class="badge pst-' + p.status + '">' + PST[p.status] + '</span>' + (p.akses_kartu === 'RESTRICTED' ? '<span class="badge restr">RESTRICTED</span>' : '') + '<small>' + tgl(p.updated_at) + '</small></span></a></div>').join('') + '</div>'
       : '<div class="empty">Tidak ada pengajuan.</div>';
+
+    // centang → unduh QR ujian (1 orang 1 JPG, dikumpulkan dalam ZIP)
+    const siap = data.filter(bisaQr); if (!siap.length) return;
+    const bar = $('#qrbar'), kotak = $$('[data-qr]', L);
+    bar.innerHTML = '<label class="cek"><input type="checkbox" id="qrsemua"> Pilih semua (' + siap.length + ')</label><button class="btn primary sm" id="qrzip" disabled>Unduh QR ujian (ZIP)</button>';
+    const btn = $('#qrzip'), semua = $('#qrsemua');
+    const terpilih = () => { const ids = new Set(kotak.filter(c => c.checked).map(c => c.dataset.qr)); return siap.filter(p => ids.has(p.id)); };
+    const segar = () => { const n = terpilih().length; btn.disabled = !n; btn.textContent = 'Unduh QR ujian (ZIP)' + (n ? ' — ' + n + ' orang' : ''); semua.checked = n === siap.length; };
+    kotak.forEach(c => c.onchange = segar);
+    semua.onchange = () => { kotak.forEach(c => c.checked = semua.checked); segar(); };
+    btn.onclick = async () => {
+      busy(btn, true, 'Membuat QR…');
+      try { await Ujian.unduhQr(terpilih()); toast('File ZIP diunduh'); } catch (e) { toast(errMsg(e), 'err'); }
+      busy(btn, false); segar();
+    };
   }
+  const bisaQr = p => canAjukan() && p.status === 'uji' && !!p.ujian_token;
 
   /* ---------- pengajuan: baru ---------- */
   async function viewPengajuanBaru(v, params) {
