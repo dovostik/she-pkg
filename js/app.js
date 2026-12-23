@@ -130,7 +130,7 @@
     if (isShe() || role() === 'viewer') nav.push(['insiden', 'Insiden']);
     if (isShe() || ['pic_kontraktor', 'pic_hrga', 'viewer'].includes(role())) nav.push(['komisioning', 'Commissioning <i class="nbadge" id="komN"></i>']);
     if (isShe() || role() === 'gudang') nav.push(['apd', 'APD'], ['gudang', 'Gudang <i class="nbadge" id="gudN"></i>']);
-    nav.splice(0, 0, ['hazard', 'Hazard'], ['inspeksi', 'Inspeksi']);
+    nav.splice(0, 0, ['hazard', 'Hazard'], ['patroli', 'Patroli'], ['inspeksi', 'Inspeksi'], ['peta', 'Peta']);
     if (canApprove()) nav.push(['akun', 'Akun']);
     if (['admin', 'spv'].includes(role())) nav.push(['sampah', '🗑 Sampah']);
     document.body.innerHTML =
@@ -188,7 +188,9 @@
       if (parts[0] === 'cetak-antrean') return await viewAntrean(v, params);
       if (parts[0] === 'scan') return await Scan.view(v);
       if (parts[0] === 'pelanggaran') return await viewPelanggaran(v, params);
-      if (parts[0] === 'hazard') return await Hazard.view(v, parts, params);
+      if (parts[0] === 'hazard') return await Hazard.view(v, parts, params, 'hazard');
+      if (parts[0] === 'patroli') return await Hazard.view(v, parts, params, 'patroli');
+      if (parts[0] === 'peta') return await Peta.view(v, parts, params);
       if (parts[0] === 'inspeksi') return await Insp.view(v, parts, params);
       if (parts[0] === 'apd') return await Apd.view(v, parts, params);
       if (parts[0] === 'gudang') return await Gudang.view(v, parts, params);

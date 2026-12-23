@@ -2,14 +2,15 @@
    - File aplikasi: ambil dari jaringan (maks 4 detik), bila gagal pakai salinan di HP.
    - Library CDN (versi tetap): pakai salinan di HP.
    - Data Supabase tidak disimpan di sini (diatur aplikasi sendiri). */
-const VERSI = 'she-pkg-v55';
+const VERSI = 'she-pkg-v56';
 const APP = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'css/card.css',
-  'js/config.js', 'js/card.js', 'js/foto.js', 'js/scan.js', 'js/hazard.js', 'js/inspeksi.js', 'js/ujian.js', 'js/apd.js', 'js/gudang.js', 'js/dash.js', 'js/sketsa.js', 'js/investigasi.js', 'js/komisioning.js', 'js/sampah.js', 'js/stikerpdf.js', 'lib/jspdf.umd.min.js', 'js/pasang.js', 'js/push.js', 'js/app.js',
+  'js/config.js', 'js/card.js', 'js/foto.js', 'js/scan.js', 'js/hazard.js', 'js/peta.js', 'js/inspeksi.js', 'js/ujian.js', 'js/apd.js', 'js/gudang.js', 'js/dash.js', 'js/sketsa.js', 'js/investigasi.js', 'js/komisioning.js', 'js/sampah.js', 'js/stikerpdf.js', 'lib/jspdf.umd.min.js', 'js/pasang.js', 'js/push.js', 'js/app.js',
   'img/hm.png', 'img/pkg-mark.svg', 'img/k3.png', 'img/ttd.png', 'img/hk.png', 'img/hm-bw.png', 'img/hk-bw.png', 'img/ttd-hk.png', 'img/icon-192.png', 'img/favicon-32.png', 'img/badge.png', 'img/icon-512.png', 'img/apple-touch-icon.png', 'img/rambu/1.jpg', 'img/rambu/2.jpg', 'img/rambu/3.jpg', 'img/rambu/4.jpg', 'img/rambu/5.jpg', 'img/apd/helm.png', 'img/apd/kacamata.png', 'img/apd/rompi.jpg', 'img/apd/sepatu-ka.png', 'img/apd/sepatu-ki.png', 'img/pkg-logo-teks.png'];
 const CDN = ['https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js',
   'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js',
   'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js',
-  'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js'];
+  'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js',
+  'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js', 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSI).then(async c => {

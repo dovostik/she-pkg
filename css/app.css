@@ -565,3 +565,18 @@ body.sk-kunci { overflow: hidden; }
 .badge.bawaan { background: #ffe8c2; color: #7a4a00; align-self: flex-start; border: 1px solid #e0a94a; }
 .mp-main .bar { display: block; margin-top: .3rem; }
 .lbl.cek, label.cek { display: flex; align-items: center; gap: .5rem; } label.cek input { width: 20px; min-height: 20px; }
+
+/* Peta temuan */
+.peta-bar { display: flex; gap: .4rem; align-items: center; margin-bottom: .6rem; flex-wrap: wrap; } .peta-bar input[type=month] { flex: 1 1 150px; width: auto; }
+.peta-chips { display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; margin-bottom: .5rem; } .peta-chips select { width: auto; flex: 1 1 140px; }
+.pc input { position: absolute; opacity: 0; } .pc span { display: inline-flex; gap: .3rem; align-items: center; padding: .3rem .6rem; border: 1px solid var(--line); border-radius: 99px; background: #fff; font-size: .85rem; cursor: pointer; }
+.pc input:checked + span { border-color: var(--blue); background: #eaf2fd; } .pc input:not(:checked) + span { opacity: .55; }
+.pin-mini { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; border-radius: 50%; background: #667085; color: #fff; font-size: .7rem; font-style: normal; font-weight: 800; }
+.pin-mini.merah, .pin.merah { background: #d92d20; } .pin-mini.hijau, .pin.hijau { background: #12a150; }
+.peta-ket { font-size: .85rem; margin-bottom: .4rem; display: flex; align-items: center; flex-wrap: wrap; gap: .2rem; }
+.petamap { position: relative; height: 62vh; min-height: 340px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); background: #e5e9f0; z-index: 0; }
+.pin-wrap { background: none; border: 0; } .pin { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 1px 5px rgba(0,0,0,.55); color: #fff; font-weight: 800; font-size: 13px; }
+.pp { font-size: .88rem; line-height: 1.35; } .pp-h { margin-bottom: .25rem; } .pp-img img { width: 100%; max-height: 150px; object-fit: cover; border-radius: 6px; margin: .3rem 0; display: block; }
+.pp-a { display: flex; gap: .3rem; margin-top: .4rem; flex-wrap: wrap; } .pp-a .btn { color: inherit; } .pp-a .btn.primary { color: #fff; }
+.peta-h { margin: 1rem 0 .4rem; } .peta-row { cursor: pointer; } .peta-lama { margin: .2rem 0 .5rem; }
+.clamp3 { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }

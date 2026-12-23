@@ -16,6 +16,10 @@
   const KEMUNGKINAN = ['Hampir tidak mungkin', 'Jarang', 'Mungkin terjadi', 'Sering', 'Hampir pasti'];
   const KEPARAHAN = ['Tidak berarti (P3K)', 'Ringan', 'Sedang (hilang hari kerja)', 'Berat (cacat)', 'Fatal / kerusakan besar'];
   const JENIS = ['Jalan / tanggul', 'Lereng / longsor', 'Rambu & marka', 'Alat berat', 'Kendaraan / LV', 'Kelistrikan', 'APD', 'Housekeeping', 'Kebakaran', 'Bahan kimia / B3', 'Bekerja di ketinggian', 'Air / genangan', 'Peralatan kerja', 'Lainnya'];
+  // Patroli = alur & tabel yang sama dengan Hazard (kolom asal), hanya dicatat tim SHE
+  const MODE = { hazard: { asal: 'hazard', rute: 'hazard', nama: 'Hazard report', pendek: 'Hazard', stempel: 'HAZARD' }, patroli: { asal: 'patroli', rute: 'patroli', nama: 'Patroli', pendek: 'Patroli', stempel: 'PATROLI' } };
+  let cur = MODE.hazard;
+  const awalHari = () => new Date(new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' }) + 'T00:00:00+07:00').toISOString();
   const set = k => A().state.setting[k];
   const akMax = () => +(set('hazard_gps_akurasi_maks') ?? 100);
   const radius = () => +(set('hazard_radius_m') ?? 150);
@@ -205,7 +209,8 @@
   }
 
   /* ---------- router ---------- */
-  async function view(v, parts, params) {
+  async function view(v, parts, params, mode) {
+    cur = MODE[mode] || MODE.hazard;
     if (parts[1] === 'baru') return viewBaru(v);
     if (parts[1] === 'area') return viewArea(v);
     if (parts[1]) return viewDetail(v, parts[1]);
@@ -214,33 +219,34 @@
 
   /* ---------- daftar & papan progres ---------- */
   async function viewList(v, params) {
-    const tab = params.get('t') || 'saya', ar = params.get('area') || '';
+    const tab = params.get('t') || (cur.asal === 'patroli' ? 'hari' : 'saya'), ar = params.get('area') || '';
     const areas = await daftarArea();
-    v.innerHTML = '<div class="page-head"><h1>Hazard report</h1><div class="actions"><a class="btn primary" href="#/hazard/baru">+ Lapor hazard</a>' +
+    v.innerHTML = '<div class="page-head"><h1>' + cur.nama + '</h1><div class="actions">' + (cur.asal === 'patroli' ? (isShe() ? '<a class="btn primary" href="#/patroli/baru">+ Catat temuan patroli</a>' : '') : '<a class="btn primary" href="#/hazard/baru">+ Lapor hazard</a>') +
       (isShe() ? '<a class="btn" href="#/hazard/area">PIC area</a>' : '') + '</div></div><div id="hzantri"></div>' +
-      '<div class="tabs">' + [['saya', 'Perlu tindakan'], ['proses', 'Dalam proses'], ['selesai', 'Selesai'], ['semua', 'Semua']].map(([k, t]) =>
-        '<a href="#/hazard?t=' + k + (ar ? '&area=' + ar : '') + '"' + (k === tab ? ' class="on"' : '') + '>' + t + '</a>').join('') + '</div>' +
+      '<div class="tabs">' + [...(cur.asal === 'patroli' ? [['hari', 'Hari ini']] : []), ['saya', 'Perlu tindakan'], ['proses', 'Dalam proses'], ['selesai', 'Selesai'], ['semua', 'Semua']].map(([k, t]) =>
+        '<a href="#/' + cur.rute + '?t=' + k + (ar ? '&area=' + ar : '') + '"' + (k === tab ? ' class="on"' : '') + '>' + t + '</a>').join('') + '</div>' +
       '<form class="filters" id="fhz"><select name="area"><option value="">Semua area</option>' + areas.map(a => '<option value="' + a.id + '"' + (String(a.id) === ar ? ' selected' : '') + '>' + esc(a.nama) + '</option>').join('') + '</select></form>' +
       '<div id="hzsum"></div><div id="hzlist" class="loading">Memuat…</div>';
-    $('#fhz').area.onchange = e => location.hash = '#/hazard?t=' + tab + (e.target.value ? '&area=' + e.target.value : '');
+    $('#fhz').area.onchange = e => location.hash = '#/' + cur.rute + '?t=' + tab + (e.target.value ? '&area=' + e.target.value : '');
     tampilAntrian(); kirimAntrian();
-    let qy = A().sb.from('v_hazard').select('id,nomor,tgl_temuan,status,kategori,jenis_bahaya,deskripsi,risiko,due_date,area,area_id,pelapor_nama,foto,terlambat,saya_pic,dibuat_oleh,pic_nama,sumber').order('tgl_temuan', { ascending: false }).limit(300);
+    let qy = A().sb.from('v_hazard').select('id,nomor,tgl_temuan,status,kategori,jenis_bahaya,deskripsi,risiko,due_date,area,area_id,pelapor_nama,foto,terlambat,saya_pic,dibuat_oleh,pic_nama,sumber').order('tgl_temuan', { ascending: false }).limit(300).eq('asal', cur.asal);
     if (ar) qy = qy.eq('area_id', ar);
+    if (tab === 'hari') qy = qy.gte('tgl_temuan', awalHari());
     if (tab === 'saya' || tab === 'proses') qy = qy.not('status', 'in', '(closed,ditolak)');
     if (tab === 'selesai') qy = qy.eq('status', 'closed');
     let data = await A().q(qy);
     if (tab === 'saya') data = data.filter(h => (isShe() && ['baru', 'menunggu_verifikasi'].includes(h.status)) || (h.saya_pic && ['diverifikasi', 'dikerjakan'].includes(h.status)) || h.dibuat_oleh === uid());
     papan(ar);
     const L = $('#hzlist'); if (!L) return; L.className = '';
-    if (!data.length) { L.innerHTML = '<div class="empty">' + (tab === 'saya' ? 'Tidak ada hazard yang perlu tindakan Anda.' : 'Belum ada laporan.') + '</div>'; return; }
+    if (!data.length) { L.innerHTML = '<div class="empty">' + (tab === 'saya' ? 'Tidak ada ' + cur.pendek.toLowerCase() + ' yang perlu tindakan Anda.' : tab === 'hari' ? 'Belum ada temuan patroli hari ini.' : 'Belum ada laporan.') + '</div>'; return; }
     const urls = await A().fotoUrls(data.map(h => h.foto?.[0]?.path).filter(Boolean), 'hazard');
-    L.innerHTML = '<div class="mp-list">' + data.map(h => '<a class="mp-row mp-link hz-row" href="#/hazard/' + h.id + '"><span class="thumb">' + (urls[h.foto?.[0]?.path] ? '<img loading="lazy" src="' + esc(urls[h.foto[0].path]) + '" alt="">' : '') + '</span>' +
+    L.innerHTML = '<div class="mp-list">' + data.map(h => '<a class="mp-row mp-link hz-row" href="#/' + cur.rute + '/' + h.id + '"><span class="thumb">' + (urls[h.foto?.[0]?.path] ? '<img loading="lazy" src="' + esc(urls[h.foto[0].path]) + '" alt="">' : '') + '</span>' +
       '<span class="mp-main"><b>' + esc(h.area) + ' — ' + esc(h.jenis_bahaya || KAT[h.kategori] || '') + '</b><small class="clamp2">' + esc(h.deskripsi) + '</small><small class="muted">' + esc(h.nomor) + ' · ' + A().tgl(h.tgl_temuan) + ' ' + A().jam(h.tgl_temuan) + ' · ' + esc(h.pelapor_nama || '') + (h.sumber === 'publik' ? ' (tanpa akun)' : '') + '</small></span>' +
       '<span class="mp-side">' + stBadge(h.status) + riskBadge(h.risiko) + (h.due_date && !['closed', 'ditolak'].includes(h.status) ? '<small class="' + (h.terlambat ? 'err' : 'muted') + '">' + (h.terlambat ? 'TERLAMBAT · ' : 'batas ') + A().tgl(h.due_date) + '</small>' : '') + '</span></a>').join('') + '</div>';
   }
   async function papan(ar) {
     const el = $('#hzsum'); if (!el) return;
-    let qy = A().sb.from('v_hazard').select('area,area_id,status,terlambat,pic_nama'); if (ar) qy = qy.eq('area_id', ar);
+    let qy = A().sb.from('v_hazard').select('area,area_id,status,terlambat,pic_nama').eq('asal', cur.asal); if (ar) qy = qy.eq('area_id', ar);
     let rows; try { rows = await A().q(qy); } catch (e) { return; }
     if (!rows.length) return;
     const by = {}; rows.forEach(r => { const b = by[r.area] ||= { area: r.area, pic: r.pic_nama, buka: 0, telat: 0, cek: 0, selesai: 0 };
@@ -256,9 +262,10 @@
 
   /* ---------- lapor baru ---------- */
   async function viewBaru(v) {
-    const areas = await daftarArea();
+    if (cur.asal === 'patroli' && !isShe()) { v.innerHTML = '<div class="empty">Temuan patroli hanya dicatat tim SHE.</div>'; return; }
+    const areas = await daftarArea(), judulBaru = cur.asal === 'patroli' ? 'Catat temuan patroli' : 'Lapor hazard';
     let g = null, gErr = null; const foto = [];
-    v.innerHTML = '<div class="page-head"><div><a href="#/hazard" class="back">‹ Hazard</a><h1>Lapor hazard</h1></div></div>' +
+    v.innerHTML = '<div class="page-head"><div><a href="#/' + cur.rute + '" class="back">‹ ' + cur.pendek + '</a><h1>' + judulBaru + '</h1></div></div>' +
       '<form id="fhzb" class="form">' +
       '<fieldset><legend>Lokasi temuan (terkunci otomatis)</legend><div id="gps"></div><label class="lbl">Area / PIC area<select name="area" required><option value="">— pilih —</option>' +
         areas.map(a => '<option value="' + a.id + '">' + esc(a.nama) + '</option>').join('') + '</select></label>' +
@@ -277,7 +284,7 @@
       if (!g) return A().toast('Tunggu lokasi GPS dulu', 'err');
       const nmArea = f.area.selectedOptions[0]?.value ? f.area.selectedOptions[0].text : 'Area belum dipilih';
       const at = new Date(), gg = { ...g };
-      const blob = await kamera(() => ['HAZARD · ' + nmArea, waktu(at), 'GPS ' + gg.lat.toFixed(6) + ', ' + gg.lon.toFixed(6) + ' ±' + gg.akurasi + ' m', 'Pelapor: ' + (A().state.profile?.nama || '')]);
+      const blob = await kamera(() => [cur.stempel + ' · ' + nmArea, waktu(at), 'GPS ' + gg.lat.toFixed(6) + ', ' + gg.lon.toFixed(6) + ' ±' + gg.akurasi + ' m', (cur.asal === 'patroli' ? 'Petugas patroli: ' : 'Pelapor: ') + (A().state.profile?.nama || '')]);
       if (blob) { foto.push({ blob, url: URL.createObjectURL(blob), at: at.toISOString(), lat: gg.lat, lon: gg.lon, akurasi: gg.akurasi }); gambar(); }
     };
     f.onsubmit = async e => {
@@ -286,20 +293,20 @@
       if (g.akurasi > akMax()) return A().toast('GPS belum akurat (±' + g.akurasi + ' m). Tunggu sampai ±' + akMax() + ' m', 'err');
       if (!foto.length) return A().toast('Ambil minimal 1 foto temuan', 'err');
       const client_id = (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2));
-      const row = { client_id, area_id: +f.area.value, lokasi_detail: f.lokasi.value.trim() || null, kategori: f.kat.value, jenis_bahaya: f.jenis.value.trim(), deskripsi: f.desk.value.trim(),
+      const row = { asal: cur.asal, client_id, area_id: +f.area.value, lokasi_detail: f.lokasi.value.trim() || null, kategori: f.kat.value, jenis_bahaya: f.jenis.value.trim(), deskripsi: f.desk.value.trim(),
         tindakan_langsung: f.langsung.value.trim() || null, lat: g.lat, lon: g.lon, gps_akurasi: g.akurasi };
       busy(b, true, 'Mengirim…');
       const simpanHP = async () => {
         const fotoData = []; for (const x of foto) fotoData.push({ dataUrl: await keDataURL(x.blob), at: x.at, lat: x.lat, lon: x.lon, akurasi: x.akurasi });
         const qd = antrian(); qd.push({ row, foto: fotoData, at: new Date().toISOString() });
         if (!ls.set(KEY_Q, qd)) throw new Error('Memori HP penuh — hapus beberapa foto lalu coba lagi');
-        henti(); A().toast('Tanpa sinyal — laporan disimpan di HP, terkirim otomatis saat ada sinyal'); location.hash = '#/hazard';
+        henti(); A().toast('Tanpa sinyal — laporan disimpan di HP, terkirim otomatis saat ada sinyal'); location.hash = '#/' + cur.rute;
       };
       try {
         if (!navigator.onLine) return await simpanHP();
         const fotoUp = await unggahFoto(client_id, foto);
         const r = await A().q(A().sb.from('hazard').insert({ ...row, foto: fotoUp }).select('id,nomor').single());
-        henti(); A().toast('Laporan ' + r.nomor + ' terkirim ke SHE'); location.hash = '#/hazard/' + r.id;
+        henti(); A().toast((cur.asal === 'patroli' ? 'Temuan patroli ' : 'Laporan ') + r.nomor + ' tersimpan'); location.hash = '#/' + cur.rute + '/' + r.id;
       } catch (er) {
         if (/fetch|network|load failed/i.test(A().errMsg(er))) { try { await simpanHP(); } catch (e2) { A().toast(A().errMsg(e2), 'err'); busy(b, false); } }
         else { A().toast(A().errMsg(er), 'err'); busy(b, false); }
@@ -316,11 +323,12 @@
     if (!h) { v.innerHTML = '<div class="empty">Hazard tidak ditemukan atau Anda tidak berhak melihatnya.</div>'; return; }
     const full = await q(sb.from('hazard').select('tindakan_langsung,tindakan_perbaikan,perbaikan_lat,perbaikan_lon,perbaikan_akurasi,perbaikan_jarak_m,catatan_cek,alasan_tolak').eq('id', id).single());
     Object.assign(h, full);
+    if (h.asal && h.asal !== cur.asal) { location.replace('#/' + h.asal + '/' + id); return; }
     const paths = [...(h.foto || []), ...(h.foto_perbaikan || []), ...log.flatMap(l => l.data?.foto_perbaikan || [])].map(x => x.path);
     const urls = await A().fotoUrls(paths, 'hazard');
     const idx = ALUR.findIndex(a => a[0] === h.status), final = ['closed', 'ditolak'].includes(h.status);
     const fotoHTML = arr => (arr || []).length ? '<div class="foto-grid">' + arr.map(x => urls[x.path] ? '<a class="fthumb" href="' + esc(urls[x.path]) + '" target="_blank" rel="noopener"><img src="' + esc(urls[x.path]) + '" alt=""></a>' : '').join('') + '</div>' : '<p class="muted small">Tidak ada foto.</p>';
-    v.innerHTML = '<div class="page-head"><div><a href="#/hazard" class="back">‹ Hazard</a><h1>' + esc(h.area) + ' — ' + esc(h.jenis_bahaya || '') + '</h1><div class="muted">' + esc(h.nomor) + ' · ' + KAT[h.kategori] + '</div></div>' +
+    v.innerHTML = '<div class="page-head"><div><a href="#/' + cur.rute + '" class="back">‹ ' + cur.pendek + '</a><h1>' + esc(h.area) + ' — ' + esc(h.jenis_bahaya || '') + '</h1><div class="muted">' + esc(h.nomor) + ' · ' + KAT[h.kategori] + '</div></div>' +
       '<div class="hz-badges">' + stBadge(h.status) + riskBadge(h.risiko) + (h.terlambat ? '<span class="badge st-dicabut">TERLAMBAT</span>' : '') + '</div></div>' +
       (h.status === 'ditolak' ? '<div class="note err">Ditolak SHE: ' + esc(h.alasan_tolak) + '</div>' : '<ol class="stepper">' + ALUR.map((a, i) => '<li class="' + (i < idx || h.status === 'closed' ? 'done' : i === idx ? 'now' : '') + '">' + a[1] + '</li>').join('') + '</ol>') +
       (h.status === 'dikerjakan' && h.catatan_cek ? '<div class="note warn"><b>Perbaikan sebelumnya belum sesuai:</b> ' + esc(h.catatan_cek) + '</div>' : '') +
@@ -330,7 +338,7 @@
           '<dt>Waktu</dt><dd>' + waktu(new Date(h.tgl_temuan)) + (h.dilapor_offline ? ' <small class="muted">(dicatat tanpa sinyal)</small>' : '') + '</dd>' +
           '<dt>Pelapor</dt><dd>' + esc(h.pelapor_nama || '-') + (h.sumber === 'publik' ? ' <span class="badge">tanpa akun</span><br><small>' + esc([h.pelapor_jabatan, h.pelapor_perusahaan].filter(Boolean).join(' · ')) + '</small>' : '') + '</dd>' +
           '<dt>Area</dt><dd>' + esc(h.area) + (h.lokasi_detail ? ' · ' + esc(h.lokasi_detail) : '') + '</dd>' +
-          '<dt>Lokasi GPS 🔒</dt><dd>' + (h.lat ? '<a href="' + peta(h.lat, h.lon) + '" target="_blank" rel="noopener">' + h.lat.toFixed(6) + ', ' + h.lon.toFixed(6) + '</a> ±' + Math.round(h.gps_akurasi) + ' m' : '-') + '</dd></dl></div>' +
+          '<dt>Lokasi GPS 🔒</dt><dd>' + (h.lat ? '<a href="' + peta(h.lat, h.lon) + '" target="_blank" rel="noopener">' + h.lat.toFixed(6) + ', ' + h.lon.toFixed(6) + '</a> ±' + Math.round(h.gps_akurasi) + ' m <a href="#/peta?fokus=' + h.asal + ':' + h.id + '">🗺 Lihat di peta</a>' : '-') + '</dd></dl></div>' +
         (h.foto_perbaikan?.length || h.tindakan_perbaikan ? '<div class="box"><h3>Bukti perbaikan</h3>' + fotoHTML(h.foto_perbaikan) + '<p>' + esc(h.tindakan_perbaikan || '') + '</p><dl>' +
           '<dt>Waktu</dt><dd>' + (h.perbaikan_at ? waktu(new Date(h.perbaikan_at)) : '-') + '</dd>' +
           '<dt>Lokasi GPS 🔒</dt><dd>' + (h.perbaikan_lat ? '<a href="' + peta(h.perbaikan_lat, h.perbaikan_lon) + '" target="_blank" rel="noopener">' + (+h.perbaikan_lat).toFixed(6) + ', ' + (+h.perbaikan_lon).toFixed(6) + '</a> — <b>' + h.perbaikan_jarak_m + ' m</b> dari titik temuan' : '-') + '</dd></dl></div>' : '') +
@@ -472,5 +480,5 @@
       try { await q(sb.from('area').insert({ nama: f.nama.value.trim(), kode: f.kode.value.trim().toUpperCase(), jenis: f.jenis.value, perusahaan_id: f.per.value ? +f.per.value : null, aktif: true, urut: 100 })); A().toast('Area ditambahkan'); A().route(); } catch (er) { A().toast(A().errMsg(er), 'err'); } };
   }
 
-  window.Hazard = { view, kirimAntrian, viewPublik, kirimAntrianPublik, idPerangkat, infoPerangkat, kamera };
+  window.Hazard = { view, kirimAntrian, viewPublik, kirimAntrianPublik, idPerangkat, infoPerangkat, kamera, pantauGPS, gpsHTML, waktu, akMax, jarakM };
 })();

@@ -317,6 +317,14 @@
   const ambilAlat = el => $$('.alat-r', el).map(d => alatDariBaris($('[data-f=jenis]', d).value, $('[data-f=nomor]', d).value)).filter(a => a.nomor);
   const ringkasUnit = alat => alat.map(a => (a.jenis ? a.jenis + ' ' : '') + a.nomor).join(' vs ');
 
+  // satu kali ambil titik GPS (untuk titik kejadian & foto TKP)
+  const ambilGPS = () => new Promise((ok, gagal) => {
+    if (!navigator.geolocation) return gagal(new Error('HP / browser tidak mendukung GPS'));
+    navigator.geolocation.getCurrentPosition(p => ok({ lat: p.coords.latitude, lon: p.coords.longitude, akurasi: Math.round(p.coords.accuracy) }),
+      e => gagal(new Error(e.code === 1 ? 'Izin lokasi ditolak — izinkan Lokasi untuk aplikasi ini' : 'GPS belum dapat sinyal. Pindah ke tempat terbuka lalu coba lagi')), { enableHighAccuracy: true, maximumAge: 0, timeout: 25000 });
+  });
+  const simpanTitik = (id, g) => A().q(A().sb.rpc('inv_set_gps', { p_id: id, p_lat: g.lat, p_lon: g.lon, p_akurasi: g.akurasi }));
+
   async function formBaru(v) {
     if (!A().isShe()) { location.hash = '#/insiden'; return; }
     const [owners, ju, area] = await Promise.all([A().q(A().sb.from('mp_owner').select('kode,nama').order('urut')), DB.jenisUnit(), DB.area()]);
@@ -329,12 +337,18 @@
       '<div class="grid3"><label class="lbl">Waktu<select name="waktu">' + opsi(WAKTU, '', '—') + '</select></label><label class="lbl">Tempat<select name="lokasi_tipe">' + opsi(TEMPAT, '', '—') + '</select></label>' +
       '<label class="lbl">Area<select name="area_id">' + opsi(area.map(a => [a.id, a.nama]), '', '— pilih area —') + '</select></label></div>' +
       '<label class="lbl">Lokasi detail<input name="lokasi" data-cb="lokasi" required placeholder="mis. Jalan hauling KM 25 tikungan unyil-unyil"></label>' +
+      '<div class="lbl">Titik GPS lokasi kejadian <small class="muted">— agar insiden tampil di menu Peta</small></div><div id="gps"></div>' +
+      '<div class="actions"><button type="button" class="btn sm" id="gpsAmbil">📍 Kunci lokasi saya sebagai titik kejadian</button> <span id="gpsOk" class="small ok-t"></span></div>' +
       '<div class="lbl">Alat / unit terlibat</div><div class="dyn" id="alatB">' + alatRow(ju, {}) + '</div><button type="button" class="btn sm ghost" id="alatT">+ Unit</button>' +
       '<div class="lbl">Orang terlibat <small class="muted">— pelaku, korban & saksi yang sudah diketahui</small></div><div class="dyn" id="orangB">' + orangRow({ peran: 'pelaku' }) + orangRow({ peran: 'saksi' }) + '</div>' +
       '<button type="button" class="btn sm ghost" id="orangT">+ Orang</button>' +
       '<div class="cek-baris"><label class="cek"><input type="checkbox" name="lap_cedera"> Laporan cedera</label><label class="cek"><input type="checkbox" name="lap_kerusakan" checked> Laporan kerusakan</label><label class="cek"><input type="checkbox" name="lap_kerugian"> Laporan kerugian</label></div>' +
       '<div class="actions"><button class="btn primary">Simpan & buat tautan statement</button></div></form>';
     const f = $('#fb');
+    let gps = null, titik = null;
+    const hentiGps = Hazard.pantauGPS((x, e) => { gps = x; const el = $('#gps'); if (!el) return hentiGps(); el.innerHTML = Hazard.gpsHTML(gps, e); });
+    addEventListener('hashchange', hentiGps, { once: true });
+    $('#gpsAmbil').onclick = () => { if (!gps) return A().toast('Tunggu lokasi GPS dulu', 'err'); titik = { ...gps }; $('#gpsOk').textContent = '✓ Titik terkunci ±' + titik.akurasi + ' m'; };
     pasangCombo(f);
     f.jam.onchange = () => { if (!f.waktu.value) f.waktu.value = waktuDariJam(f.jam.value); if (!f.shift.value) f.shift.value = shiftDariJam(f.jam.value); };
     f.area_id.onchange = () => { const a = area.find(x => String(x.id) === f.area_id.value); if (a && !f.lokasi.value.trim()) { f.lokasi.value = a.nama; f.lokasi.dataset.ok = 1; f.lokasi.dispatchEvent(new Event('cbstatus')); } };
@@ -349,8 +363,9 @@
       if (p.orang.filter(o => o.peran === 'pelaku').length > 1) return A().toast('Pelaku hanya satu orang; korban / saksi pilih peran lain', 'err');
       const belum = $$('.cb-tanda.warn', f).length;
       if (belum && !confirm(belum + ' isian belum cocok dengan database (tanda kuning). Tetap simpan sebagai nama baru?')) return;
+      if (!titik && !confirm('Titik GPS belum dikunci — insiden ini tidak akan tampil di Peta. Tetap simpan?')) return;
       A().busy(b, true);
-      try { const r = await A().q(A().sb.rpc('inv_buat', { p })); await simpanUnitBaru(p.alat); A().toast('Insiden ' + r.nomor + ' dicatat'); location.hash = '#/insiden/' + r.id; }
+      try { const r = await A().q(A().sb.rpc('inv_buat', { p })); if (titik) await simpanTitik(r.id, titik).catch(er => A().toast('Insiden tersimpan, titik GPS gagal: ' + A().errMsg(er), 'err')); await simpanUnitBaru(p.alat); A().toast('Insiden ' + r.nomor + ' dicatat'); location.hash = '#/insiden/' + r.id; }
       catch (er) { A().toast(A().errMsg(er), 'err'); A().busy(b, false); }
     };
   }
@@ -557,7 +572,7 @@
     const kontrolHTML = x => '<div class="kt-r"><div class="kt-h"><textarea data-f="sebab" rows="2" placeholder="Sebab teridentifikasi"' + dis + '>' + esc(x.sebab || '') + '</textarea>' + (ro ? '' : '<button type="button" class="icon-btn" data-rm aria-label="Hapus">✕</button>') + '</div>' +
       '<div class="kt-g">' + HIER.map(([k, t]) => '<label class="lbl kecil">' + t + '<textarea data-f="' + k + '" rows="2"' + dis + '>' + esc(x[k] || '') + '</textarea></label>').join('') + '</div></div>';
     const fileHTML = j => '<div class="lp-foto edit">' + files.filter(f => f.jenis === j).map(f => '<figure><img src="' + f.data + '" alt=""><figcaption>' + esc(f.keterangan || '') + (ro ? '' : ' <button type="button" class="icon-btn" data-fdel="' + f.id + '" aria-label="Hapus foto">✕</button>') + '</figcaption></figure>').join('') + '</div>' +
-      (ro ? '' : (j === 'sketsa' ? '<button type="button" class="btn sm" id="buatSketsa">✏️ Buat sketsa (gambar tampak atas)</button> ' : '') + '<label class="btn sm ghost">+ ' + (j === 'foto_tkp' ? 'Tambah foto TKP / unit' : 'Unggah foto sketsa / denah') + '<input type="file" accept="image/*" multiple hidden data-fup="' + j + '"></label>');
+      (ro ? '' : (j === 'sketsa' ? '<button type="button" class="btn sm" id="buatSketsa">✏️ Buat sketsa (gambar tampak atas)</button> ' : '') + (j === 'foto_tkp' ? '<button type="button" class="btn sm" id="kamTkp">📷 Foto TKP (kamera + GPS)</button> ' : '') + '<label class="btn sm ghost">+ ' + (j === 'foto_tkp' ? 'Tambah foto TKP / unit' : 'Unggah foto sketsa / denah') + '<input type="file" accept="image/*" multiple hidden data-fup="' + j + '"></label>');
     v.innerHTML = head + (ro ? '<div class="note">Laporan sudah dikirim — hanya bisa dilihat. Bila atasan / KTT minta revisi, laporan bisa diubah lagi.</div>' : '<p class="small muted">Isi bertahap; tekan <b>Simpan</b> kapan saja. Setelah lengkap, kirim ke atasan di bagian paling bawah.</p>') +
       '<form id="flap" class="form lap-form">' +
       '<section class="box"><h3>1. Data insiden & pelaku</h3>' +
@@ -567,6 +582,8 @@
       '<div class="grid3">' + lbl('Waktu', '<select name="waktu"' + dis + '><option value="">—</option>' + WAKTU.map(w => '<option value="' + w[0] + '"' + (r.waktu === w[0] ? ' selected' : '') + '>' + w[1] + '</option>').join('') + '</select>') +
         lbl('Tempat', '<select name="lokasi_tipe"' + dis + '><option value="">—</option>' + TEMPAT.map(t => '<option value="' + t[0] + '"' + (r.lokasi_tipe === t[0] ? ' selected' : '') + '>' + t[1] + '</option>').join('') + '</select>') + lbl('Area', '<select name="area_id"' + dis + '>' + opsi(area.map(a => [a.id, a.nama]), r.area_id, '— pilih area —') + '</select>') + '</div>' +
       lbl('Lokasi detail', '<input name="lokasi" data-cb="lokasi" data-ok="1" value="' + esc(r.lokasi || '') + '"' + dis + '>') +
+      '<div class="lbl">Titik GPS kejadian</div><div class="small">' + (r.lat ? '<a href="#/peta?fokus=insiden:' + r.id + '">🗺 ' + (+r.lat).toFixed(6) + ', ' + (+r.lon).toFixed(6) + '</a> ±' + Math.round(r.gps_akurasi || 0) + ' m' : '<span class="muted">belum ada — insiden belum tampil di Peta</span>') + '</div>' +
+      (ro ? '' : '<button type="button" class="btn sm" id="gpsSet">📍 ' + (r.lat ? 'Perbarui' : 'Ambil') + ' dari lokasi saya sekarang</button>') +
       '<div class="lbl">Alat / unit terlibat <small class="muted">— jenis dari master jenis unit, nomor dari master unit (unit baru otomatis tersimpan)</small></div><div class="dyn" id="alat">' + L.alat.map(a => alatRow(ju, a, ro)).join('') + '</div>' + (ro ? '' : '<button type="button" class="btn sm ghost" id="alatAdd">+ Unit</button>') +
       lbl('Unit terlibat (ringkas, otomatis dari daftar unit bila kosong)', inp('unit', r.unit, 'mis. LV R881 vs LV R886')) +
       '<div data-baris class="pel-blok"><div class="lbl" style="margin-top:.6rem"><b>Pelaku / korban utama</b> <small class="muted">— pilih nama dari database, jabatan / perusahaan / departemen / lama kerja terisi otomatis</small></div>' +
@@ -641,6 +658,24 @@
         await simpan().catch(() => { }); A().toast('Foto ditambahkan'); A().route(); }
       catch (er) { A().toast(A().errMsg(er), 'err'); lbl2.classList.remove('busy'); }
     });
+    const gs = $('#gpsSet'); if (gs) gs.onclick = async () => {
+      gs.disabled = true;
+      try { const g = await ambilGPS(); if (confirm('Lokasi terambil ±' + g.akurasi + ' m. Simpan sebagai titik kejadian?')) { await simpanTitik(r.id, g); await simpan().catch(() => { }); A().toast('Titik GPS tersimpan'); A().route(); } }
+      catch (er) { A().toast(A().errMsg(er), 'err'); }
+      gs.disabled = false;
+    };
+    const kt = $('#kamTkp'); if (kt) kt.onclick = async () => {
+      kt.disabled = true;
+      try {
+        const g = await ambilGPS(), at = new Date();
+        const blob = await Hazard.kamera(() => ['TKP ' + r.nomor, Hazard.waktu(at), 'GPS ' + g.lat.toFixed(6) + ', ' + g.lon.toFixed(6) + ' ±' + g.akurasi + ' m', 'Oleh: ' + (A().state.profile?.nama || '')], 'Foto otomatis diberi stempel waktu & GPS.');
+        if (!blob) { kt.disabled = false; return; }
+        const ket = prompt('Keterangan foto (opsional)', '') || null;
+        await A().q(A().sb.from('inv_file').insert({ investigasi_id: r.id, jenis: 'foto_tkp', keterangan: [ket, 'GPS ' + g.lat.toFixed(5) + ', ' + g.lon.toFixed(5)].filter(Boolean).join(' · '), data: await P().kecilkan(blob, 1600), urut: files.length + 1 }));
+        if (!r.lat) await simpanTitik(r.id, g).catch(() => { });
+        await simpan().catch(() => { }); A().toast('Foto TKP ditambahkan'); A().route();
+      } catch (er) { A().toast(A().errMsg(er), 'err'); kt.disabled = false; }
+    };
     $('#buatSketsa').onclick = () => {
       const m = A().modal('<div class="modal-head"><b>Sketsa kejadian (tampak atas)</b><button class="icon-btn" data-x aria-label="Tutup">✕</button></div><div id="skM"></div>' +
         '<label class="lbl">Keterangan<input id="skKet" placeholder="mis. Posisi LV R881 & LV R886 saat benturan"></label><div class="actions"><button class="btn primary" id="skSimpan">Simpan sketsa</button><button type="button" class="btn ghost" data-x>Batal</button></div>');

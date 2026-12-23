@@ -46,8 +46,17 @@
   const daftarDept = () => A().q(A().sb.from('departemen').select('nama,perusahaan_id').eq('aktif', true).order('nama'));
   const namaPer = id => (A().state.perusahaan || []).find(p => p.id === id)?.nama || '';
 
+  // pantau GPS & tampilkan di #gps; berhenti saat pindah halaman
+  function gpsBox(el) {
+    let g = null;
+    const henti = window.Hazard.pantauGPS((x, e) => { g = x; if (!el.isConnected) return henti(); el.innerHTML = window.Hazard.gpsHTML(g, e); });
+    addEventListener('hashchange', henti, { once: true });
+    return { ambil: () => g, henti };
+  }
+  const petaLink = (sumber, id, lat, lon, ak) => lat ? '<a href="#/peta?fokus=' + sumber + ':' + id + '">🗺 ' + (+lat).toFixed(6) + ', ' + (+lon).toFixed(6) + '</a>' + (ak ? ' ±' + Math.round(ak) + ' m' : '') : '-';
+
   /* ---------- foto ---------- */
-  function fotoBox(box, label) {
+  function fotoBox(box, label, gps) {
     const foto = [];
     box.innerHTML = '<div class="foto-grid"></div><button type="button" class="btn">📷 Ambil foto</button>';
     const grid = $('.foto-grid', box), btn = $('button', box);
@@ -57,9 +66,10 @@
       btn.hidden = foto.length >= 4;
     };
     btn.onclick = async () => {
-      const at = new Date();
-      const blob = await window.Hazard.kamera(() => [label(), at.toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }) + ' WIB', 'Oleh: ' + (A().state.profile?.nama || '')], 'Foto otomatis diberi stempel waktu.');
-      if (blob) { foto.push({ blob, url: URL.createObjectURL(blob), at: at.toISOString() }); gambar(); }
+      const g = gps(); if (!g) return A().toast('Tunggu lokasi GPS dulu (nyalakan GPS & izinkan Lokasi)', 'err');
+      const at = new Date(), gg = { ...g };
+      const blob = await window.Hazard.kamera(() => [label(), window.Hazard.waktu(at), 'GPS ' + gg.lat.toFixed(6) + ', ' + gg.lon.toFixed(6) + ' ±' + gg.akurasi + ' m', 'Oleh: ' + (A().state.profile?.nama || '')], 'Foto otomatis diberi stempel waktu & GPS.');
+      if (blob) { foto.push({ blob, url: URL.createObjectURL(blob), at: at.toISOString(), lat: gg.lat, lon: gg.lon, akurasi: gg.akurasi }); gambar(); }
     };
     return { foto, kosongkan: () => { foto.length = 0; gambar(); } };
   }
@@ -71,7 +81,7 @@
         await A().q(A().sb.storage.from('inspeksi').upload(path, x.blob, { contentType: 'image/jpeg' }));
         x.path = path; // bila kirim diulang, tidak diunggah dua kali
       }
-      out.push({ path: x.path, at: x.at });
+      out.push({ path: x.path, at: x.at, lat: x.lat, lon: x.lon, akurasi: x.akurasi });
     }
     return out;
   }
@@ -163,7 +173,7 @@
       '<label class="lbl">Rencana / rekomendasi perbaikan<textarea name="rekomendasi" rows="2" required minlength="5"></textarea></label>' +
       '<label class="lbl">PIC<select name="pic" required><option value="">— pilih —</option>' + areas.map(a => '<option value="' + a.id + '">' + esc(a.nama) + '</option>').join('') + '</select></label>' +
       '<div class="grid2"><label class="lbl">Due date<input type="date" name="due" required min="' + hariIni() + '"></label><label class="cek"><input type="checkbox" name="cont"> Continue (berkelanjutan, tanpa tanggal)</label></div></fieldset>' +
-      '<fieldset><legend>Foto temuan (maks 4)</legend><div id="fb"></div></fieldset>' +
+      '<fieldset><legend>Foto temuan (kamera + GPS, maks 4)</legend><div id="gps"></div><div id="fb"></div></fieldset>' +
       '<div class="actions"><button class="btn primary" id="simpan">Simpan & catat temuan berikutnya</button><button type="button" class="btn" id="areaok">✓ Area ini selesai diperiksa</button></div></form>';
     const f = $('#ft');
     f.perusahaan.value = ingat.get('insp_per_' + jobId);
@@ -187,7 +197,8 @@
       isiPic(t.pic_area_id);
     });
     saran(f.rekomendasi, () => sering(lama.map(t => t.rekomendasi)));
-    const fb = fotoBox($('#fb'), () => 'INSPEKSI · ' + (f.lokasi.value.trim() || 'lokasi belum diisi'));
+    const gb = gpsBox($('#gps'));
+    const fb = fotoBox($('#fb'), () => 'INSPEKSI · ' + (f.lokasi.value.trim() || 'lokasi belum diisi'), gb.ambil);
     const hitung = () => { $('#hitung').textContent = jumlah + ' temuan di job ini'; };
     hitung();
     f.cont.onchange = () => { f.due.disabled = f.cont.checked; f.due.required = !f.cont.checked; };
@@ -196,10 +207,10 @@
     f.onsubmit = e => {
       e.preventDefault();
       if (!fb.foto.length) return A().toast('Ambil minimal 1 foto temuan', 'err');
-      const b = $('#simpan');
+      const f0 = fb.foto[0], b = $('#simpan');
       aksi(b, async () => {
         const foto = await unggah('temuan/' + clientId, fb.foto);
-        await A().q(A().sb.rpc('insp_tambah_temuan', { p: { client_id: clientId, job_id: jobId, lokasi: f.lokasi.value.trim(), perusahaan_id: perId(), departemen: f.departemen.value.trim(), deskripsi: f.deskripsi.value.trim(),
+        await A().q(A().sb.rpc('insp_tambah_temuan', { p: { client_id: clientId, job_id: jobId, lokasi: f.lokasi.value.trim(), lat: f0.lat, lon: f0.lon, gps_akurasi: f0.akurasi, perusahaan_id: perId(), departemen: f.departemen.value.trim(), deskripsi: f.deskripsi.value.trim(),
           rekomendasi: f.rekomendasi.value.trim(), pic_area_id: +f.pic.value, due_date: f.cont.checked ? null : f.due.value, foto } }));
         ingat.set('insp_lokasi_' + jobId, f.lokasi.value.trim()); ingat.set('insp_dept_' + jobId, f.departemen.value.trim()); ingat.set('insp_per_' + jobId, f.perusahaan.value);
         lama.unshift({ id: clientId, lokasi: f.lokasi.value.trim(), perusahaan_id: perId(), departemen: f.departemen.value.trim(), deskripsi: f.deskripsi.value.trim(), rekomendasi: f.rekomendasi.value.trim(), pic_area_id: +f.pic.value });
@@ -232,17 +243,18 @@
       (t.bawaan ? '<span class="badge bawaan">Bawaan ' + namaBulan(t.periode_asal) + '</span> ' : '') + stBadge(t) + '</div></div>' +
       (open && t.catatan_buka ? '<div class="note warn"><b>Perbaikan sebelumnya belum sesuai:</b> ' + esc(t.catatan_buka) + '</div>' : '') +
       '<div class="detail-grid"><section><div class="box"><h3>Foto temuan</h3>' + fotoHTML(t.foto) + '<p>' + esc(t.deskripsi) + '</p><dl><dt>Rekomendasi</dt><dd>' + esc(t.rekomendasi) + '</dd>' +
-      (t.perusahaan_id ? '<dt>Perusahaan</dt><dd>' + esc(namaPer(t.perusahaan_id)) + '</dd>' : '') + (t.departemen ? '<dt>Departemen</dt><dd>' + esc(t.departemen) + '</dd>' : '') + '<dt>Dicatat</dt><dd>' + A().tgl(t.created_at) + '</dd></dl></div>' +
-      (!open ? '<div class="box"><h3>Foto perbaikan</h3>' + fotoHTML(t.foto_perbaikan) + '<p>' + esc(t.tindakan) + '</p><small class="muted">' + esc(t.perbaikan_oleh || '') + ' · ' + A().tgl(t.close_at) + '</small>' +
+      (t.perusahaan_id ? '<dt>Perusahaan</dt><dd>' + esc(namaPer(t.perusahaan_id)) + '</dd>' : '') + (t.departemen ? '<dt>Departemen</dt><dd>' + esc(t.departemen) + '</dd>' : '') + '<dt>Dicatat</dt><dd>' + A().tgl(t.created_at) + '</dd><dt>Lokasi GPS 🔒</dt><dd>' + petaLink('inspeksi', t.id, t.lat, t.lon, t.gps_akurasi) + '</dd></dl></div>' +
+      (!open ? '<div class="box"><h3>Foto perbaikan</h3>' + fotoHTML(t.foto_perbaikan) + '<p>' + esc(t.tindakan) + '</p><small class="muted">' + esc(t.perbaikan_oleh || '') + ' · ' + A().tgl(t.close_at) + '</small><br><small>Lokasi GPS 🔒 ' + (t.perbaikan_lat ? (+t.perbaikan_lat).toFixed(6) + ', ' + (+t.perbaikan_lon).toFixed(6) + ' ±' + Math.round(t.perbaikan_akurasi || 0) + ' m' : '-') + '</small>' +
         (she ? '<div class="actions"><button class="btn danger" id="buka">Belum sesuai, buka lagi</button></div>' : '') + '</div>' : '') + '</section><section>' +
-      (boleh ? '<form class="box form" id="fp"><h3>Kirim hasil perbaikan</h3><div id="fb"></div><label class="lbl">Tindakan perbaikan yang dilakukan<textarea name="tindakan" rows="3" required minlength="5"></textarea></label><button class="btn primary">Kirim, nyatakan selesai</button></form>' : '') +
+      (boleh ? '<form class="box form" id="fp"><h3>Kirim hasil perbaikan</h3><div id="gps"></div><div id="fb"></div><label class="lbl">Tindakan perbaikan yang dilakukan<textarea name="tindakan" rows="3" required minlength="5"></textarea></label><button class="btn primary">Kirim, nyatakan selesai</button></form>' : '') +
       (she && open ? '<details class="box"><summary>Ubah / hapus temuan</summary><form class="form" id="fu"><label class="lbl">Deskripsi<textarea name="deskripsi" rows="3" required>' + esc(t.deskripsi) + '</textarea></label><label class="lbl">Rekomendasi<textarea name="rekomendasi" rows="2" required>' + esc(t.rekomendasi) + '</textarea></label>' +
         '<label class="lbl">PIC<select name="pic"></select></label><label class="lbl">Due date <small class="muted">(kosong = Continue)</small><input type="date" name="due" value="' + (t.due_date || '') + '"></label><div class="actions"><button class="btn">Simpan perubahan</button><button type="button" class="btn danger" id="hapus">Hapus</button></div></form></details>' : '') +
       '<div class="box"><h3>Riwayat</h3><ol class="timeline">' + log.map(l => '<li><small class="muted">' + A().tgl(l.at) + ' ' + A().jam(l.at) + ' · ' + esc(l.oleh || '') + '</small><br>' + esc(l.aksi) + (l.catatan ? ': ' + esc(l.catatan) : '') + '</li>').join('') + '</ol></div></section></div>';
     const rpc = (btn, nama, p, pesan) => aksi(btn, async () => { await A().q(A().sb.rpc(nama, p)); A().toast(pesan); A().route(); });
     const fp = $('#fp');
     if (fp) {
-      const fb = fotoBox($('#fb'), () => 'PERBAIKAN · ' + t.lokasi);
+      const gb = gpsBox($('#gps'));
+      const fb = fotoBox($('#fb'), () => 'PERBAIKAN · ' + t.lokasi, gb.ambil);
       riwayat().then(r => saran(fp.tindakan, () => sering(r.map(x => x.tindakan))));
       fp.onsubmit = e => {
         e.preventDefault();
